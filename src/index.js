@@ -74,54 +74,54 @@ async function createTicket(interaction) {
 
 async function slash(interaction) {
   const name = interaction.commandName;
-  if (name==="ping") return interaction.reply({content:"Pong! " + client.ws.ping + "ms",flags:MessageFlags.Ephemeral});
-  if (name==="help") return interaction.reply({content:"General: /ping /help /points\nOwner: /say /reply\nModeration: /ban /kick /timeout /clear\nTickets: /ticket-panel\nStaff: /points /addpoints",flags:MessageFlags.Ephemeral});
+  if (name==="ping") return interaction.editReply({content:"Pong! " + client.ws.ping + "ms",flags:MessageFlags.Ephemeral});
+  if (name==="help") return interaction.editReply({content:"General: /ping /help /points\nOwner: /say /reply\nModeration: /ban /kick /timeout /clear\nTickets: /ticket-panel\nStaff: /points /addpoints",flags:MessageFlags.Ephemeral});
   if (name==="say") {
-    if (!ownerOnly(interaction.user.id)) return interaction.reply({content:"You are not allowed to use this command.",flags:MessageFlags.Ephemeral});
+    if (!ownerOnly(interaction.user.id)) return interaction.editReply({content:"You are not allowed to use this command.",flags:MessageFlags.Ephemeral});
     const msg=clean(interaction.options.getString("message",true)), user=interaction.options.getUser("user"), count=interaction.options.getInteger("count")||1;
-    await interaction.reply({content:"Sending...",flags:MessageFlags.Ephemeral});
+    await interaction.editReply({content:"Sending...",flags:MessageFlags.Ephemeral});
     for(let i=0;i<count;i++) await interaction.channel.send({content:(user?user.toString()+" ":"")+msg,allowedMentions:{users:user?[user.id]:[]}});
     return interaction.editReply("Done.");
   }
   if (name==="reply") {
-    if (!ownerOnly(interaction.user.id)) return interaction.reply({content:"You are not allowed to use this command.",flags:MessageFlags.Ephemeral});
+    if (!ownerOnly(interaction.user.id)) return interaction.editReply({content:"You are not allowed to use this command.",flags:MessageFlags.Ephemeral});
     const id=interaction.options.getString("message_id",true);
-    if(!/^\d{17,20}$/.test(id)) return interaction.reply({content:"Invalid message ID.",flags:MessageFlags.Ephemeral});
+    if(!/^\d{17,20}$/.test(id)) return interaction.editReply({content:"Invalid message ID.",flags:MessageFlags.Ephemeral});
     const target=await interaction.channel.messages.fetch(id).catch(()=>null);
-    if(!target) return interaction.reply({content:"Message not found in this channel.",flags:MessageFlags.Ephemeral});
+    if(!target) return interaction.editReply({content:"Message not found in this channel.",flags:MessageFlags.Ephemeral});
     await target.reply({content:clean(interaction.options.getString("message",true)),allowedMentions:{repliedUser:false}});
-    return interaction.reply({content:"Reply sent.",flags:MessageFlags.Ephemeral});
+    return interaction.editReply({content:"Reply sent.",flags:MessageFlags.Ephemeral});
   }
   if(["ban","kick","timeout"].includes(name)) {
     const user=interaction.options.getUser("user",true);
     const member=await interaction.guild.members.fetch(user.id).catch(()=>null);
-    if(!member) return interaction.reply({content:"Member not found.",flags:MessageFlags.Ephemeral});
-    if(user.id===interaction.user.id || user.id===client.user.id) return interaction.reply({content:"Invalid target.",flags:MessageFlags.Ephemeral});
+    if(!member) return interaction.editReply({content:"Member not found.",flags:MessageFlags.Ephemeral});
+    if(user.id===interaction.user.id || user.id===client.user.id) return interaction.editReply({content:"Invalid target.",flags:MessageFlags.Ephemeral});
     const reason=clean(interaction.options.getString("reason")||"Action by "+interaction.user.tag);
     if(name==="ban") await member.ban({reason});
     if(name==="kick") await member.kick(reason);
     if(name==="timeout") await member.timeout(interaction.options.getInteger("minutes",true)*60000,reason);
-    return interaction.reply({content:name+" completed for "+user.tag,flags:MessageFlags.Ephemeral});
+    return interaction.editReply({content:name+" completed for "+user.tag,flags:MessageFlags.Ephemeral});
   }
   if(name==="clear") {
     const deleted=await interaction.channel.bulkDelete(interaction.options.getInteger("amount",true),true);
-    return interaction.reply({content:"Deleted "+deleted.size+" messages. Messages older than 14 days are skipped.",flags:MessageFlags.Ephemeral});
+    return interaction.editReply({content:"Deleted "+deleted.size+" messages. Messages older than 14 days are skipped.",flags:MessageFlags.Ephemeral});
   }
   if(name==="ticket-panel") {
     await postTicketPanel(interaction.channel);
-    return interaction.reply({content:"Ticket panel posted.",flags:MessageFlags.Ephemeral});
+    return interaction.editReply({content:"Ticket panel posted.",flags:MessageFlags.Ephemeral});
   }
   if(name==="points") {
-    if(!db) return interaction.reply({content:"Configure DATABASE_URL (PostgreSQL) to enable staff points.",flags:MessageFlags.Ephemeral});
+    if(!db) return interaction.editReply({content:"Configure DATABASE_URL (PostgreSQL) to enable staff points.",flags:MessageFlags.Ephemeral});
     const user=interaction.options.getUser("user")||interaction.user;
     const r=await db.query("SELECT points FROM staff_points WHERE guild_id=$1 AND user_id=$2",[interaction.guildId,user.id]);
-    return interaction.reply({content:user.tag+" has "+(r.rows[0]?.points||0)+" points.",flags:MessageFlags.Ephemeral});
+    return interaction.editReply({content:user.tag+" has "+(r.rows[0]?.points||0)+" points.",flags:MessageFlags.Ephemeral});
   }
   if(name==="addpoints") {
-    if(!db) return interaction.reply({content:"Configure DATABASE_URL (PostgreSQL) to enable staff points.",flags:MessageFlags.Ephemeral});
+    if(!db) return interaction.editReply({content:"Configure DATABASE_URL (PostgreSQL) to enable staff points.",flags:MessageFlags.Ephemeral});
     const user=interaction.options.getUser("user",true), amount=interaction.options.getInteger("amount",true);
     const r=await db.query("INSERT INTO staff_points(guild_id,user_id,points) VALUES($1,$2,$3) ON CONFLICT(guild_id,user_id) DO UPDATE SET points=staff_points.points+EXCLUDED.points RETURNING points",[interaction.guildId,user.id,amount]);
-    return interaction.reply({content:"Added "+amount+" points to "+user.tag+". Total: "+r.rows[0].points,flags:MessageFlags.Ephemeral});
+    return interaction.editReply({content:"Added "+amount+" points to "+user.tag+". Total: "+r.rows[0].points,flags:MessageFlags.Ephemeral});
   }
 }
 
@@ -168,8 +168,12 @@ client.once(Events.ClientReady, async ready=>{
   catch(error) { console.error("Command registration failed:",error); }
 });
 client.on(Events.InteractionCreate,async interaction=>{
+  console.log("Interaction received:", interaction.commandName || interaction.customId || interaction.type);
   try {
-    if(interaction.isChatInputCommand()) await slash(interaction);
+    if(interaction.isChatInputCommand()) {
+      await interaction.deferReply({flags:MessageFlags.Ephemeral});
+      await slash(interaction);
+    }
     if(interaction.isButton() && interaction.customId==="ticket:create") await createTicket(interaction);
     if(interaction.isButton() && interaction.customId==="ticket:close") {
       const channel=interaction.channel, owner=channel.topic?.replace("ticket-owner:","");
@@ -182,8 +186,9 @@ client.on(Events.InteractionCreate,async interaction=>{
   } catch(error) {
     console.error(error);
     if(interaction.isRepliable()) {
-      const payload={content:"An error occurred while processing this action.",flags:MessageFlags.Ephemeral};
-      if(interaction.deferred||interaction.replied) await interaction.followUp(payload).catch(()=>{});
+      const payload={content:"❌ حصل خطأ أثناء تنفيذ الأمر. جرّب مرة أخرى، ولو اتكرر راجع Logs.",flags:MessageFlags.Ephemeral};
+      if(interaction.deferred) await interaction.editReply(payload).catch(()=>{});
+      else if(interaction.replied) await interaction.followUp(payload).catch(()=>{});
       else await interaction.reply(payload).catch(()=>{});
     }
   }
