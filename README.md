@@ -42,3 +42,7 @@ Moderation actions check role hierarchy and the bot's permissions before running
 - Invite the bot with the `bot` and `applications.commands` scopes and the required permissions: View Channels, Send Messages, Read Message History, Manage Channels, Ban Members, Kick Members, Moderate Members, and Manage Messages.
 - Put the bot's role above roles it needs to moderate.
 - Keep the bot token and database URL private. Never paste them into chat or commit them to GitHub.
+
+## Credits
+
+Some feature ideas (welcome embeds, reaction roles, member notes, stats channels, giveaways) were inspired by [TitanBot](https://github.com/codebymitch/TitanBot), which is MIT licensed. The code here was written for this project.
