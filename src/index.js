@@ -1,5 +1,5 @@
 require("dotenv").config();
-const { Client, GatewayIntentBits, Partials, REST, Routes, SlashCommandBuilder, PermissionFlagsBits, ChannelType, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, Events } = require("discord.js");
+const { Client, GatewayIntentBits, Partials, REST, Routes, SlashCommandBuilder, PermissionFlagsBits, ChannelType, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, Events, AttachmentBuilder } = require("discord.js");
 const { Pool } = require("pg");
 
 const TOKEN = process.env.DISCORD_TOKEN;
@@ -100,6 +100,7 @@ const commands = [
   new SlashCommandBuilder().setName("pay").setDescription("ادّي فلوس لعضو").addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)).addIntegerOption(o=>o.setName("amount").setDescription("المبلغ").setRequired(true).setMinValue(1).setMaxValue(1000000)),
   new SlashCommandBuilder().setName("rank").setDescription("عرض المستوى والـ XP").addUserOption(o=>o.setName("user").setDescription("العضو")),
   new SlashCommandBuilder().setName("leaderboard").setDescription("أعلى 10 أعضاء في الـ XP"),
+  new SlashCommandBuilder().setName("giveaway").setDescription("بدء جيف أواي (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).addStringOption(o=>o.setName("prize").setDescription("الجايزة").setRequired(true)).addIntegerOption(o=>o.setName("minutes").setDescription("المدة بالدقايق").setRequired(true).setMinValue(1).setMaxValue(10080)).addIntegerOption(o=>o.setName("winners").setDescription("عدد الفائزين من 1 لـ 20").setMinValue(1).setMaxValue(20)),
   new SlashCommandBuilder().setName("staff-role").setDescription("تحديد رتبة الستاف (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.Administrator).addRoleOption(o=>o.setName("role").setDescription("رتبة الستاف").setRequired(true)),
   new SlashCommandBuilder().setName("points").setDescription("عرض نقاط الستاف").addUserOption(o=>o.setName("user").setDescription("عضو الستاف")),
   new SlashCommandBuilder().setName("addpoints").setDescription("إضافة نقاط ستاف (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.Administrator).addUserOption(o=>o.setName("user").setDescription("عضو الستاف").setRequired(true)).addIntegerOption(o=>o.setName("amount").setDescription("النقاط").setRequired(true).setMinValue(1).setMaxValue(1000))
@@ -191,7 +192,8 @@ const levelFor = xp => Math.floor(Math.sqrt(Number(xp) / 100));
 const levelStartXp = lvl => lvl * lvl * 100;
 const fmtCoins = n => Number(n).toLocaleString("en-US") + " 🪙";
 const xpCooldowns = new Map();
-const EPHEMERAL_COMMANDS = new Set(["say","reply","ban","kick","timeout","warn","warnings","clear","ticket-add","ticket-panel","addpoints","announce","lock","unlock","slowmode","role-add","role-remove","staff-role","poll"]);
+const giveaways = new Map();
+const EPHEMERAL_COMMANDS = new Set(["giveaway","say","reply","ban","kick","timeout","warn","warnings","clear","ticket-add","ticket-panel","addpoints","announce","lock","unlock","slowmode","role-add","role-remove","staff-role","poll"]);
 
 function formatWait(ms) {
   const minutes = Math.ceil(ms / 60000);
@@ -225,6 +227,36 @@ function parseTicketTopic(topic) {
 
 function buildTicketTopic(owner, claimedBy) {
   return "ticket-owner:" + owner + (claimedBy ? ";claimed:" + claimedBy : "");
+}
+
+async function sendTranscript(guild, channel, closedBy) {
+  if (!LOG_CHANNEL_ID) return;
+  const logChannel = guild.channels.cache.get(LOG_CHANNEL_ID) || await guild.channels.fetch(LOG_CHANNEL_ID).catch(()=>null);
+  if (!logChannel?.isTextBased()) return;
+  const fetched = await channel.messages.fetch({limit:100}).catch(()=>null);
+  const messages = fetched ? [...fetched.values()].reverse() : [];
+  const lines = messages.map(m => {
+    const files = m.attachments.size ? " [مرفقات: " + [...m.attachments.values()].map(a=>a.url).join(", ") + "]" : "";
+    return "[" + new Date(m.createdTimestamp).toISOString() + "] " + m.author.tag + ": " + (m.content || "") + files;
+  });
+  const file = new AttachmentBuilder(Buffer.from(lines.join("\n") || "(فاضي)", "utf8"), {name:"transcript-"+channel.name+".txt"});
+  await logChannel.send({content:"📄 ترانسكريبت التكت **"+channel.name+"** — اتقفل بواسطة "+closedBy.tag,files:[file],allowedMentions:{parse:[]}}).catch(console.error);
+}
+
+async function endGiveaway(messageId) {
+  const g=giveaways.get(messageId);
+  if(!g) return;
+  giveaways.delete(messageId);
+  const channel=client.channels.cache.get(g.channelId) || await client.channels.fetch(g.channelId).catch(()=>null);
+  if(!channel?.isTextBased()) return;
+  const entrants=[...g.participants];
+  if(!entrants.length) return channel.send("🎉 الجيف أواي **"+g.prize+"** خلص ومفيش مشاركين.");
+  const picked=[];
+  while(picked.length<Math.min(g.winners,entrants.length)) {
+    const id=entrants[Math.floor(Math.random()*entrants.length)];
+    if(!picked.includes(id)) picked.push(id);
+  }
+  await channel.send({content:"🎉 مبروك "+picked.map(id=>"<@"+id+">").join(" ")+"! ربحتوا **"+g.prize+"**",allowedMentions:{users:picked}});
 }
 
 async function postTicketPanel(channel) {
@@ -266,7 +298,7 @@ async function slash(interaction) {
   const name = interaction.commandName;
   const guild = interaction.guild;
   if (name==="ping") return interaction.editReply({content:"🏓 البنج: " + client.ws.ping + "ms"});
-  if (name==="help") return interaction.editReply({content:"🛠️ **الأوامر**\n**عامة:** /ping /help /userinfo /avatar /serverinfo /poll\n**إعلانات:** /announce\n**المودريشن:** /ban /kick /timeout /warn /warnings /clear\n**الرومات:** /lock /unlock /slowmode\n**الرولات:** /role-add /role-remove\n**التكتات:** /ticket-panel /ticket-add (+ زر استلام وقفل)\n**الاقتصاد:** /balance /daily /work /pay\n**الليفل:** /rank /leaderboard (الـ XP بيزيد مع الكتابة)\n**الستاف:** /points /addpoints\n**الأدمن:** /say /reply /staff-role /ticket-panel /addpoints\n\nالأوتومود شغال لوحده (كلمات ممنوعة وروابط تصيد)."});
+  if (name==="help") return interaction.editReply({content:"🛠️ **الأوامر**\n**عامة:** /ping /help /userinfo /avatar /serverinfo /poll\n**إعلانات:** /announce\n**المودريشن:** /ban /kick /timeout /warn /warnings /clear\n**الرومات:** /lock /unlock /slowmode\n**الرولات:** /role-add /role-remove\n**التكتات:** /ticket-panel /ticket-add (+ زر استلام وقفل)\n**الجيف أواي:** /giveaway (الدخول بالزر)\n**الاقتصاد:** /balance /daily /work /pay\n**الليفل:** /rank /leaderboard (الـ XP بيزيد مع الكتابة)\n**الستاف:** /points /addpoints\n**الأدمن:** /say /reply /staff-role /ticket-panel /addpoints\n\nالأوتومود شغال لوحده (كلمات ممنوعة وروابط تصيد)."});
   if (name==="announce") {
     const embed=new EmbedBuilder().setColor(0xFEE75C).setTitle(clean(interaction.options.getString("title",true)).slice(0,256)).setDescription(clean(interaction.options.getString("message",true))).setFooter({text:"Announced by "+interaction.user.tag}).setTimestamp();
     await interaction.channel.send({embeds:[embed]});
@@ -281,6 +313,21 @@ async function slash(interaction) {
     staffRoles.set(guild.id, role.id);
     await modLog(guild,"تحديد رتبة الستاف",[["الرتبة",role.name],["بواسطة",interaction.user.tag]]);
     return interaction.editReply({content:"تم تحديد رتبة الستاف: "+role.toString()+" ✅"});
+  }
+  if (name==="giveaway") {
+    const prize=clean(interaction.options.getString("prize",true)).slice(0,256);
+    const minutes=interaction.options.getInteger("minutes",true);
+    const winners=interaction.options.getInteger("winners")||1;
+    const endsAt=Date.now()+minutes*60000;
+    const embed=new EmbedBuilder().setColor(0xEB459E).setTitle("🎉 جيف أواي: "+prize)
+      .setDescription("اضغط الزر عشان تدخل السحب.\n**عدد الفائزين:** "+winners+"\n**ينتهي:** <t:"+Math.floor(endsAt/1000)+":R>")
+      .setFooter({text:"اتعمل بواسطة "+interaction.user.tag});
+    const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("giveaway:join").setLabel("دخول 🎉").setStyle(ButtonStyle.Success));
+    const message=await interaction.channel.send({embeds:[embed],components:[row]});
+    const timer=setTimeout(()=>endGiveaway(message.id).catch(console.error),minutes*60000);
+    giveaways.set(message.id,{prize,winners,participants:new Set(),endsAt,channelId:interaction.channel.id,timer});
+    await modLog(guild,"جيف أواي جديد",[["الجايزة",prize],["المدة",minutes+" دقيقة"],["الفائزين",winners],["بواسطة",interaction.user.tag]]);
+    return interaction.editReply({content:"تم بدء الجيف أواي ✅",});
   }
   if (name==="lock" || name==="unlock") {
     const everyone=guild.roles.everyone.id;
@@ -530,6 +577,16 @@ client.on(Events.InteractionCreate,async interaction=>{
       await slash(interaction);
     }
     if(interaction.isButton() && interaction.customId==="ticket:create") await createTicket(interaction);
+    if(interaction.isButton() && interaction.customId==="giveaway:join") {
+      const g=giveaways.get(interaction.message.id);
+      if(!g) return interaction.reply({content:"الجيف أواي ده خلص.",flags:MessageFlags.Ephemeral});
+      if(g.participants.has(interaction.user.id)) {
+        g.participants.delete(interaction.user.id);
+        return interaction.reply({content:"خرجت من السحب.",flags:MessageFlags.Ephemeral});
+      }
+      g.participants.add(interaction.user.id);
+      return interaction.reply({content:"دخلت السحب 🎉 (المشاركين: "+g.participants.size+")",flags:MessageFlags.Ephemeral});
+    }
     if(interaction.isButton() && interaction.customId==="ticket:claim") {
       const staff=await interaction.guild.members.fetch(interaction.user.id).catch(()=>null);
       if(!isStaff(staff))
@@ -549,6 +606,7 @@ client.on(Events.InteractionCreate,async interaction=>{
         return interaction.reply({content:"بس صاحب التكت أو مود يقدر يقفل التكت ده.",flags:MessageFlags.Ephemeral});
       if(db) await db.query("UPDATE tickets SET status='closed' WHERE channel_id=$1",[channel.id]);
       await modLog(interaction.guild,"قفل تكت",[["الروم",channel.name],["قفله",interaction.user.tag]]);
+      await sendTranscript(interaction.guild,channel,interaction.user).catch(console.error);
       await interaction.reply({content:"تم قفل التكت. الروم هيتمسح خلال 5 ثواني."});
       setTimeout(()=>channel.delete("قفل تكت").catch(()=>{}),5000);
     }
