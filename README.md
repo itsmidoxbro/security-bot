@@ -1,27 +1,32 @@
 # Discord System Bot
 
-A Node.js 20+ Discord bot built with discord.js v14.
+A Node.js 20+ Discord server bot built with discord.js v14.
 
-## Setup
+## Hostless setup
 
-1. Set the environment variables in Hostless (never commit `.env` or bot tokens).
-2. Required: `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`, `DISCORD_PUBLIC_KEY`.
-3. Set `OWNER_ID` to the Discord user ID allowed to use owner-only commands.
-4. Optional: set `DISCORD_GUILD_ID` for fast guild-only slash-command registration during setup.
-5. Optional but recommended: set `DATABASE_URL` to a PostgreSQL database for persistent ticket and staff-point data.
-6. Deploy with `npm start`.
+Add these as Hostless environment variables (do not commit secrets):
 
-## Included commands
+- Required: `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`
+- Owner-only commands: `OWNER_ID` (defaults to the configured owner ID in this project)
+- Optional: `DISCORD_GUILD_ID` to register commands to one test server first
+- Optional: `PREFIX` (defaults to `!`)
+- Optional: `WELCOME_CHANNEL_ID`
+- Optional: `DATABASE_URL` for PostgreSQL-backed tickets and staff points
 
-Slash commands: `/ping`, `/help`, `/say`, `/reply`, `/ban`, `/kick`, `/timeout`, `/clear`, `/ticket-panel`.
+Then deploy using `npm start`.
 
-Prefix commands (default `!`): `!ping`, `!help`, `!say`, `!reply`, `!ban`, `!kick`, `!timeout`, `!clear`.
+## Included slash commands
 
-`/say` and `/reply` are owner-only. Moderation commands require the corresponding Discord permissions. Ticket panel setup requires Manage Server.
+`/ping`, `/help`, `/say`, `/reply`, `/ban`, `/kick`, `/timeout`, `/clear`, `/ticket-panel`, `/points`, `/addpoints`.
 
-## Notes
+Prefix commands include `!ping`, `!help`, `!say`, `!reply`, `!ban`, `!kick`, `!timeout`, and `!clear`.
 
-- Enable the **Message Content Intent** in the Discord Developer Portal to use prefix commands.
-- Invite the bot with `bot` and `applications.commands` scopes and the permissions it needs.
-- The bot's role must be above roles it moderates.
-- Do not put bot tokens or database passwords in source files or GitHub.
+`/say` and `/reply` are owner-only. Moderation commands require the matching Discord permissions. `/ticket-panel` requires Manage Server. Staff points and ticket database records require PostgreSQL.
+
+## Discord Developer Portal
+
+- Enable **Server Members Intent** for welcome messages.
+- Enable **Message Content Intent** for prefix commands.
+- Invite the bot with the `bot` and `applications.commands` scopes and the required permissions: View Channels, Send Messages, Read Message History, Manage Channels, Ban Members, Kick Members, Moderate Members, and Manage Messages.
+- Put the bot's role above roles it needs to moderate.
+- Keep the bot token and database URL private. Never paste them into chat or commit them to GitHub.
