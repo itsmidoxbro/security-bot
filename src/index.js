@@ -66,6 +66,10 @@ async function setupDb() {
   await db.query("CREATE INDEX IF NOT EXISTS warnings_guild_user_idx ON warnings(guild_id,user_id)");
   await db.query("CREATE TABLE IF NOT EXISTS reaction_roles (guild_id TEXT NOT NULL, message_id TEXT NOT NULL, emoji TEXT NOT NULL, role_id TEXT NOT NULL, PRIMARY KEY(message_id,emoji))");
   await db.query("CREATE TABLE IF NOT EXISTS user_notes (id BIGSERIAL PRIMARY KEY, guild_id TEXT NOT NULL, user_id TEXT NOT NULL, author_id TEXT NOT NULL, note TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())");
+  await db.query("CREATE TABLE IF NOT EXISTS birthdays (guild_id TEXT NOT NULL, user_id TEXT NOT NULL, day INT NOT NULL, month INT NOT NULL, last_announced_year INT, PRIMARY KEY(guild_id,user_id))");
+  await db.query("CREATE TABLE IF NOT EXISTS shop_items (id BIGSERIAL PRIMARY KEY, guild_id TEXT NOT NULL, name TEXT NOT NULL, price BIGINT NOT NULL CHECK(price>0), UNIQUE(guild_id,name))");
+  await db.query("CREATE TABLE IF NOT EXISTS user_items (guild_id TEXT NOT NULL, user_id TEXT NOT NULL, item TEXT NOT NULL, qty INT NOT NULL DEFAULT 0, PRIMARY KEY(guild_id,user_id,item))");
+  await db.query("CREATE TABLE IF NOT EXISTS cases (id BIGSERIAL PRIMARY KEY, guild_id TEXT NOT NULL, user_id TEXT NOT NULL, moderator_id TEXT NOT NULL, action TEXT NOT NULL, reason TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())");
   await db.query("CREATE TABLE IF NOT EXISTS stats_channels (channel_id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, kind TEXT NOT NULL)");
   await db.query("CREATE TABLE IF NOT EXISTS guild_settings (guild_id TEXT PRIMARY KEY, staff_role_id TEXT)");
   const settings = await db.query("SELECT guild_id, staff_role_id FROM guild_settings WHERE staff_role_id IS NOT NULL");
@@ -107,6 +111,14 @@ const commands = [
   new SlashCommandBuilder().setName("note").setDescription("إضافة ملاحظة على عضو (للمودريتورز)").setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)).addStringOption(o=>o.setName("text").setDescription("الملاحظة").setRequired(true)),
   new SlashCommandBuilder().setName("notes").setDescription("عرض ملاحظات عضو (للمودريتورز)").setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)),
   new SlashCommandBuilder().setName("stats-channel").setDescription("إنشاء قناة إحصائيات بتتحدث كل 10 دقايق (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.Administrator).addStringOption(o=>o.setName("type").setDescription("النوع").setRequired(true).addChoices({name:"الأعضاء",value:"members"},{name:"البوتات",value:"bots"})),
+  new SlashCommandBuilder().setName("birthday").setDescription("سجّل عيد ميلادك").addIntegerOption(o=>o.setName("day").setDescription("اليوم").setRequired(true).setMinValue(1).setMaxValue(31)).addIntegerOption(o=>o.setName("month").setDescription("الشهر").setRequired(true).setMinValue(1).setMaxValue(12)),
+  new SlashCommandBuilder().setName("birthday-check").setDescription("عرض عيد ميلاد عضو (للمودريتورز)").setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)),
+  new SlashCommandBuilder().setName("shop-add").setDescription("إضافة عنصر للمتجر (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).addStringOption(o=>o.setName("name").setDescription("اسم العنصر").setRequired(true)).addIntegerOption(o=>o.setName("price").setDescription("السعر").setRequired(true).setMinValue(1).setMaxValue(1000000)),
+  new SlashCommandBuilder().setName("shop").setDescription("عرض المتجر"),
+  new SlashCommandBuilder().setName("buy").setDescription("شراء عنصر من المتجر").addStringOption(o=>o.setName("item").setDescription("اسم العنصر").setRequired(true)),
+  new SlashCommandBuilder().setName("inventory").setDescription("عرض جرد عضو").addUserOption(o=>o.setName("user").setDescription("العضو")),
+  new SlashCommandBuilder().setName("massban").setDescription("حظر عدة أعضاء بالـ IDs (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.BanMembers).addStringOption(o=>o.setName("ids").setDescription("IDs مفصولة بمسافات (لحد 20)").setRequired(true)).addStringOption(o=>o.setName("reason").setDescription("السبب")),
+  new SlashCommandBuilder().setName("cases").setDescription("عرض سجل الإجراءات على عضو (للمودريتورز)").setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)),
   new SlashCommandBuilder().setName("giveaway").setDescription("بدء جيف أواي (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).addStringOption(o=>o.setName("prize").setDescription("الجايزة").setRequired(true)).addIntegerOption(o=>o.setName("minutes").setDescription("المدة بالدقايق").setRequired(true).setMinValue(1).setMaxValue(10080)).addIntegerOption(o=>o.setName("winners").setDescription("عدد الفائزين من 1 لـ 20").setMinValue(1).setMaxValue(20)),
   new SlashCommandBuilder().setName("staff-role").setDescription("تحديد رتبة الستاف (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.Administrator).addRoleOption(o=>o.setName("role").setDescription("رتبة الستاف").setRequired(true)),
   new SlashCommandBuilder().setName("points").setDescription("عرض نقاط الستاف").addUserOption(o=>o.setName("user").setDescription("عضو الستاف")),
@@ -148,6 +160,7 @@ async function moderate(action, actor, target, reason, minutes, channel) {
   else await target.timeout(minutes * 60000, auditReason);
   const fields = [["الإجراء",action],["الهدف",target.user.tag],["المودريتور",actor.user.tag],["السبب",reason]];
   if (action === "timeout") fields.push(["المدة",minutes+" min"]);
+  await addCase(target.guild.id, target.id, actor.id, action, reason);
   await modLog(target.guild, "مودريشن", fields);
   if (channel) await channel.send({content:actionNotice(action,target,reason,minutes),allowedMentions:{parse:[]}}).catch(console.error);
   return null;
@@ -181,6 +194,7 @@ async function warnMember(channel, guild, user, moderator, reason) {
   await db.query("INSERT INTO warnings(guild_id,user_id,moderator_id,reason) VALUES($1,$2,$3,$4)",[guild.id,user.id,moderator.id,reason]);
   const r=await db.query("SELECT COUNT(*)::int AS total FROM warnings WHERE guild_id=$1 AND user_id=$2",[guild.id,user.id]);
   const total=r.rows[0].total;
+  await addCase(guild.id,user.id,moderator.id,"warn",reason);
   await modLog(guild,"تحذير",[["الهدف",user.tag],["المودريتور",moderator.tag],["السبب",reason],["الإجمالي",total]]);
   const strike=await applyStrikes(guild,user,total);
   const notice=`⚠️ تحذير لـ ${user.tag} (الإجمالي: ${total}).\nالسبب: ${reason}`+(strike?`\n⏳ تم عمل تايم أوت تلقائي لمدة ${strike} دقيقة بسبب الوصول للحد.`:"");
@@ -200,7 +214,7 @@ const levelStartXp = lvl => lvl * lvl * 100;
 const fmtCoins = n => Number(n).toLocaleString("en-US") + " 🪙";
 const xpCooldowns = new Map();
 const giveaways = new Map();
-const EPHEMERAL_COMMANDS = new Set(["reaction-role","note","notes","stats-channel","giveaway","say","reply","ban","kick","timeout","warn","warnings","clear","ticket-add","ticket-panel","addpoints","announce","lock","unlock","slowmode","role-add","role-remove","staff-role","poll"]);
+const EPHEMERAL_COMMANDS = new Set(["massban","shop-add","cases","birthday-check","reaction-role","note","notes","stats-channel","giveaway","say","reply","ban","kick","timeout","warn","warnings","clear","ticket-add","ticket-panel","addpoints","announce","lock","unlock","slowmode","role-add","role-remove","staff-role","poll"]);
 
 function formatWait(ms) {
   const minutes = Math.ceil(ms / 60000);
@@ -250,6 +264,25 @@ async function refreshStats() {
     const guild = client.guilds.cache.get(row.guild_id);
     const channel = guild?.channels.cache.get(row.channel_id);
     if (channel) await updateStatsChannel(channel, row.kind, guild).catch(console.error);
+  }
+}
+
+async function addCase(guildId, userId, moderatorId, action, reason) {
+  if (!db) return;
+  await db.query("INSERT INTO cases(guild_id,user_id,moderator_id,action,reason) VALUES($1,$2,$3,$4,$5)",[guildId,userId,moderatorId,action,clean(reason).slice(0,1000)]).catch(console.error);
+}
+
+async function checkBirthdays() {
+  if (!db) return;
+  const now = new Date();
+  const day = now.getUTCDate(), month = now.getUTCMonth() + 1, year = now.getUTCFullYear();
+  const r = await db.query("SELECT guild_id,user_id FROM birthdays WHERE day=$1 AND month=$2 AND (last_announced_year IS NULL OR last_announced_year<>$3)",[day,month,year]);
+  for (const row of r.rows) {
+    await db.query("UPDATE birthdays SET last_announced_year=$3 WHERE guild_id=$1 AND user_id=$2",[row.guild_id,row.user_id,year]);
+    const guild = client.guilds.cache.get(row.guild_id);
+    const channelId = process.env.BIRTHDAY_CHANNEL_ID || WELCOME_CHANNEL_ID;
+    const channel = channelId && guild?.channels.cache.get(channelId);
+    if (channel?.isTextBased()) await channel.send({content:"🎂 كل سنة وانت طيب يا <@"+row.user_id+">!",allowedMentions:{users:[row.user_id]}}).catch(console.error);
   }
 }
 
@@ -322,7 +355,7 @@ async function slash(interaction) {
   const name = interaction.commandName;
   const guild = interaction.guild;
   if (name==="ping") return interaction.editReply({content:"🏓 البنج: " + client.ws.ping + "ms"});
-  if (name==="help") return interaction.editReply({content:"🛠️ **الأوامر**\n**عامة:** /ping /help /userinfo /avatar /serverinfo /poll\n**إعلانات:** /announce\n**المودريشن:** /ban /kick /timeout /warn /warnings /clear\n**الرومات:** /lock /unlock /slowmode\n**الرولات:** /role-add /role-remove\n**التكتات:** /ticket-panel /ticket-add (+ زر استلام وقفل)\n**الجيف أواي:** /giveaway (الدخول بالزر)\n**الرولات بالتفاعل:** /reaction-role\n**الملاحظات:** /note /notes\n**الإحصائيات:** /stats-channel\n**الاقتصاد:** /balance /daily /work /pay\n**الليفل:** /rank /leaderboard (الـ XP بيزيد مع الكتابة)\n**الستاف:** /points /addpoints\n**الأدمن:** /say /reply /staff-role /ticket-panel /addpoints\n\nالأوتومود شغال لوحده (كلمات ممنوعة وروابط تصيد)."});
+  if (name==="help") return interaction.editReply({content:"🛠️ **الأوامر**\n**عامة:** /ping /help /userinfo /avatar /serverinfo /poll\n**إعلانات:** /announce\n**المودريشن:** /ban /kick /timeout /warn /warnings /clear\n**الرومات:** /lock /unlock /slowmode\n**الرولات:** /role-add /role-remove\n**التكتات:** /ticket-panel /ticket-add (+ زر استلام وقفل)\n**الجيف أواي:** /giveaway (الدخول بالزر)\n**الرولات بالتفاعل:** /reaction-role\n**الملاحظات:** /note /notes\n**الإحصائيات:** /stats-channel\n**الاقتصاد:** /balance /daily /work /pay /shop /buy /inventory\n**عيد الميلاد:** /birthday /birthday-check\n**المودريشن:** /massban /cases\n**الليفل:** /rank /leaderboard (الـ XP بيزيد مع الكتابة)\n**الستاف:** /points /addpoints\n**الأدمن:** /say /reply /staff-role /ticket-panel /addpoints\n\nالأوتومود شغال لوحده (كلمات ممنوعة وروابط تصيد)."});
   if (name==="announce") {
     const embed=new EmbedBuilder().setColor(0xFEE75C).setTitle(clean(interaction.options.getString("title",true)).slice(0,256)).setDescription(clean(interaction.options.getString("message",true))).setFooter({text:"Announced by "+interaction.user.tag}).setTimestamp();
     await interaction.channel.send({embeds:[embed]});
@@ -369,6 +402,71 @@ async function slash(interaction) {
     await db?.query("INSERT INTO stats_channels(channel_id,guild_id,kind) VALUES($1,$2,$3)",[channel.id,guild.id,type]);
     await updateStatsChannel(channel,type,guild);
     return interaction.editReply({content:"تم إنشاء قناة الإحصائيات ✅",flags:MessageFlags.Ephemeral});
+  }
+  if (name==="birthday") {
+    if (!db) return interaction.editReply({content:NO_DB,flags:MessageFlags.Ephemeral});
+    const day=interaction.options.getInteger("day",true), month=interaction.options.getInteger("month",true);
+    if (day>new Date(2024,month,0).getDate()) return interaction.editReply({content:"التاريخ ده مش موجود.",flags:MessageFlags.Ephemeral});
+    await db.query("INSERT INTO birthdays(guild_id,user_id,day,month) VALUES($1,$2,$3,$4) ON CONFLICT(guild_id,user_id) DO UPDATE SET day=EXCLUDED.day, month=EXCLUDED.month, last_announced_year=NULL",[guild.id,interaction.user.id,day,month]);
+    return interaction.editReply({content:"تم تسجيل عيد ميلادك: "+day+"/"+month+" 🎂",flags:MessageFlags.Ephemeral});
+  }
+  if (name==="birthday-check") {
+    if (!db) return interaction.editReply({content:NO_DB,flags:MessageFlags.Ephemeral});
+    const user=interaction.options.getUser("user",true);
+    const r=await db.query("SELECT day,month FROM birthdays WHERE guild_id=$1 AND user_id=$2",[guild.id,user.id]);
+    return interaction.editReply({content:r.rows[0]?user.tag+" عيد ميلاده: "+r.rows[0].day+"/"+r.rows[0].month:user.tag+" مش مسجل عيد ميلاده.",flags:MessageFlags.Ephemeral});
+  }
+  if (name==="shop-add") {
+    if (!db) return interaction.editReply({content:NO_DB,flags:MessageFlags.Ephemeral});
+    const itemName=clean(interaction.options.getString("name",true)).trim().slice(0,50), price=interaction.options.getInteger("price",true);
+    await db.query("INSERT INTO shop_items(guild_id,name,price) VALUES($1,$2,$3) ON CONFLICT(guild_id,name) DO UPDATE SET price=EXCLUDED.price",[guild.id,itemName,price]);
+    return interaction.editReply({content:"تم إضافة "+itemName+" للمتجر بسعر "+fmtCoins(price)+" ✅",flags:MessageFlags.Ephemeral});
+  }
+  if (name==="shop") {
+    if (!db) return interaction.editReply({content:NO_DB});
+    const r=await db.query("SELECT name,price FROM shop_items WHERE guild_id=$1 ORDER BY price ASC LIMIT 25",[guild.id]);
+    if (!r.rows.length) return interaction.editReply({content:"المتجر فاضي لسه."});
+    const embed=new EmbedBuilder().setColor(0x5865F2).setTitle("🛒 المتجر").setDescription(r.rows.map(i=>"• **"+i.name+"** — "+fmtCoins(i.price)).join("\n"));
+    return interaction.editReply({embeds:[embed]});
+  }
+  if (name==="buy") {
+    if (!db) return interaction.editReply({content:NO_DB,flags:MessageFlags.Ephemeral});
+    const itemName=clean(interaction.options.getString("item",true)).trim();
+    const item=(await db.query("SELECT name,price FROM shop_items WHERE guild_id=$1 AND name=$2",[guild.id,itemName])).rows[0];
+    if (!item) return interaction.editReply({content:"العنصر ده مش موجود في المتجر.",flags:MessageFlags.Ephemeral});
+    await balanceRow(guild.id,interaction.user.id);
+    const paid=await db.query("UPDATE balances SET coins=coins-$3 WHERE guild_id=$1 AND user_id=$2 AND coins>=$3 RETURNING coins",[guild.id,interaction.user.id,item.price]);
+    if (!paid.rows.length) return interaction.editReply({content:"رصيدك مش كفاية.",flags:MessageFlags.Ephemeral});
+    await db.query("INSERT INTO user_items(guild_id,user_id,item,qty) VALUES($1,$2,$3,1) ON CONFLICT(guild_id,user_id,item) DO UPDATE SET qty=user_items.qty+1",[guild.id,interaction.user.id,item.name]);
+    return interaction.editReply({content:"اشتريت **"+item.name+"** بـ "+fmtCoins(item.price)+" ✅",flags:MessageFlags.Ephemeral});
+  }
+  if (name==="inventory") {
+    if (!db) return interaction.editReply({content:NO_DB});
+    const user=interaction.options.getUser("user")||interaction.user;
+    const r=await db.query("SELECT item,qty FROM user_items WHERE guild_id=$1 AND user_id=$2 AND qty>0 ORDER BY item",[guild.id,user.id]);
+    if (!r.rows.length) return interaction.editReply({content:user.tag+" جرده فاضي."});
+    return interaction.editReply({content:user.tag+" — جرده:\n"+r.rows.map(i=>"• "+i.item+" × "+i.qty).join("\n")});
+  }
+  if (name==="massban") {
+    const ids=[...new Set((interaction.options.getString("ids",true).match(/\d{17,20}/g))||[])].slice(0,20);
+    if (!ids.length) return interaction.editReply({content:"ما لقيتش IDs صحيحة.",flags:MessageFlags.Ephemeral});
+    const reason=clean(interaction.options.getString("reason")||"Mass ban by "+interaction.user.tag).slice(0,480);
+    let ok=0; const failed=[];
+    for (const id of ids) {
+      if (id===client.user.id || id===interaction.user.id) { failed.push(id); continue; }
+      const done=await guild.bans.create(id,{reason}).then(()=>true).catch(()=>false);
+      if (done) { ok++; await addCase(guild.id,id,interaction.user.id,"massban",reason); } else failed.push(id);
+    }
+    await modLog(guild,"حظر جماعي",[["عدد المحظورين",ok],["بواسطة",interaction.user.tag],["السبب",reason],["فشل",failed.join(", ")||"-"]]);
+    return interaction.editReply({content:"تم حظر "+ok+" عضو. فشل: "+(failed.length?failed.join(", "):"لا يوجد")+" ✅",flags:MessageFlags.Ephemeral});
+  }
+  if (name==="cases") {
+    if (!db) return interaction.editReply({content:NO_DB,flags:MessageFlags.Ephemeral});
+    const user=interaction.options.getUser("user",true);
+    const r=await db.query("SELECT id,action,reason,moderator_id,created_at FROM cases WHERE guild_id=$1 AND user_id=$2 ORDER BY id DESC LIMIT 15",[guild.id,user.id]);
+    if (!r.rows.length) return interaction.editReply({content:user.tag+" مفيش عليه إجراءات.",flags:MessageFlags.Ephemeral});
+    const lines=r.rows.map(c=>"#"+c.id+" · "+c.action+" · "+unix(c.created_at)+" · <@"+c.moderator_id+"> · "+c.reason);
+    return interaction.editReply({content:clean(user.tag+" — الإجراءات:\n"+lines.join("\n")),flags:MessageFlags.Ephemeral});
   }
   if (name==="giveaway") {
     const prize=clean(interaction.options.getString("prize",true)).slice(0,256);
@@ -720,4 +818,5 @@ process.on("SIGTERM",()=>shutdown("SIGTERM"));
 process.on("SIGINT",()=>shutdown("SIGINT"));
 
 setInterval(()=>refreshStats().catch(console.error), 10*60000);
+setInterval(()=>checkBirthdays().catch(console.error), 60*60000);
 (async()=>{ await setupDb(); await client.login(TOKEN); })().catch(error=>{console.error("Startup failed:",error);process.exit(1);});
