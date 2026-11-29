@@ -11,17 +11,20 @@ Add these as Hostless environment variables (do not commit secrets):
 - Optional: `DISCORD_GUILD_ID` to register commands to one test server first
 - Optional: `PREFIX` (defaults to `!`)
 - Optional: `WELCOME_CHANNEL_ID`
-- Optional: `DATABASE_URL` for PostgreSQL-backed tickets and staff points
+- Optional: `LOG_CHANNEL_ID` to send moderation, ticket, warning and staff-point logs to a channel
+- Optional: `DATABASE_URL` for PostgreSQL-backed tickets, staff points and warnings
 
 Then deploy using `npm start`.
 
 ## Included slash commands
 
-`/ping`, `/help`, `/say`, `/reply`, `/ban`, `/kick`, `/timeout`, `/clear`, `/ticket-panel`, `/points`, `/addpoints`.
+`/ping`, `/help`, `/userinfo`, `/say`, `/reply`, `/ban`, `/kick`, `/timeout`, `/warn`, `/warnings`, `/clear`, `/ticket-panel`, `/points`, `/addpoints`.
 
-Prefix commands include `!ping`, `!help`, `!say`, `!reply`, `!ban`, `!kick`, `!timeout`, and `!clear`.
+Prefix commands include `!ping`, `!help`, `!say`, `!reply`, `!ban`, `!kick`, `!timeout @user MINUTES [reason]`, and `!clear`.
 
-`/say` and `/reply` are owner-only. Moderation commands require the matching Discord permissions. `/ticket-panel` requires Manage Server. Staff points and ticket database records require PostgreSQL.
+`/say` and `/reply` are owner-only. Moderation commands require the matching Discord permissions. `/ticket-panel` requires Manage Server. Staff points, warnings and ticket records require PostgreSQL.
+
+Moderation actions check role hierarchy and the bot's permissions before running, so you get a clear message instead of a Discord API error.
 
 ## Discord Developer Portal
 
