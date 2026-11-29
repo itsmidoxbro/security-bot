@@ -53,22 +53,22 @@ async function setupDb() {
 }
 
 const commands = [
-  new SlashCommandBuilder().setName("ping").setDescription("Check bot latency"),
-  new SlashCommandBuilder().setName("help").setDescription("Show commands"),
-  new SlashCommandBuilder().setName("userinfo").setDescription("Show info about a user").addUserOption(o=>o.setName("user").setDescription("User")),
-  new SlashCommandBuilder().setName("announce").setDescription("Post an announcement embed here").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).addStringOption(o=>o.setName("title").setDescription("Title").setRequired(true)).addStringOption(o=>o.setName("message").setDescription("Body").setRequired(true)),
-  new SlashCommandBuilder().setName("ticket-add").setDescription("Add a member to this ticket").setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels).addUserOption(o=>o.setName("user").setDescription("Member").setRequired(true)),
-  new SlashCommandBuilder().setName("say").setDescription("Send a message (owner only)").addStringOption(o=>o.setName("message").setDescription("Message").setRequired(true)).addUserOption(o=>o.setName("user").setDescription("Optional mention")).addIntegerOption(o=>o.setName("count").setDescription("Repeat 1-20").setMinValue(1).setMaxValue(20)),
-  new SlashCommandBuilder().setName("reply").setDescription("Reply to a message ID (owner only)").addStringOption(o=>o.setName("message_id").setDescription("Message ID").setRequired(true)).addStringOption(o=>o.setName("message").setDescription("Reply text").setRequired(true)),
-  new SlashCommandBuilder().setName("ban").setDescription("Ban a member").setDefaultMemberPermissions(PermissionFlagsBits.BanMembers).addUserOption(o=>o.setName("user").setDescription("Member").setRequired(true)).addStringOption(o=>o.setName("reason").setDescription("Reason")),
-  new SlashCommandBuilder().setName("kick").setDescription("Kick a member").setDefaultMemberPermissions(PermissionFlagsBits.KickMembers).addUserOption(o=>o.setName("user").setDescription("Member").setRequired(true)).addStringOption(o=>o.setName("reason").setDescription("Reason")),
-  new SlashCommandBuilder().setName("timeout").setDescription("Timeout a member").setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o=>o.setName("user").setDescription("Member").setRequired(true)).addIntegerOption(o=>o.setName("minutes").setDescription("Minutes").setRequired(true).setMinValue(1).setMaxValue(40320)).addStringOption(o=>o.setName("reason").setDescription("Reason")),
-  new SlashCommandBuilder().setName("warn").setDescription("Warn a member").setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o=>o.setName("user").setDescription("Member").setRequired(true)).addStringOption(o=>o.setName("reason").setDescription("Reason").setRequired(true)),
-  new SlashCommandBuilder().setName("warnings").setDescription("List a member's warnings").setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o=>o.setName("user").setDescription("Member").setRequired(true)),
-  new SlashCommandBuilder().setName("clear").setDescription("Delete 1-100 recent messages").setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages).addIntegerOption(o=>o.setName("amount").setDescription("Amount").setRequired(true).setMinValue(1).setMaxValue(100)),
-  new SlashCommandBuilder().setName("ticket-panel").setDescription("Post the ticket panel").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
-  new SlashCommandBuilder().setName("points").setDescription("View staff points").addUserOption(o=>o.setName("user").setDescription("Staff member")),
-  new SlashCommandBuilder().setName("addpoints").setDescription("Add staff points").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).addUserOption(o=>o.setName("user").setDescription("Staff member").setRequired(true)).addIntegerOption(o=>o.setName("amount").setDescription("Points").setRequired(true).setMinValue(1).setMaxValue(1000))
+  new SlashCommandBuilder().setName("ping").setDescription("قياس سرعة البوت"),
+  new SlashCommandBuilder().setName("help").setDescription("عرض قائمة الأوامر"),
+  new SlashCommandBuilder().setName("userinfo").setDescription("عرض معلومات عن عضو").addUserOption(o=>o.setName("user").setDescription("العضو")),
+  new SlashCommandBuilder().setName("announce").setDescription("نشر إعلان في الروم الحالي").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).addStringOption(o=>o.setName("title").setDescription("العنوان").setRequired(true)).addStringOption(o=>o.setName("message").setDescription("نص الإعلان").setRequired(true)),
+  new SlashCommandBuilder().setName("ticket-add").setDescription("إضافة عضو للتكت الحالي").setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)),
+  new SlashCommandBuilder().setName("say").setDescription("إرسال رسالة (للأونر بس)").addStringOption(o=>o.setName("message").setDescription("الرسالة").setRequired(true)).addUserOption(o=>o.setName("user").setDescription("منشن اختياري")).addIntegerOption(o=>o.setName("count").setDescription("عدد المرات من 1 لـ 20").setMinValue(1).setMaxValue(20)),
+  new SlashCommandBuilder().setName("reply").setDescription("الرد على رسالة بالـ ID (للأونر بس)").addStringOption(o=>o.setName("message_id").setDescription("ID الرسالة").setRequired(true)).addStringOption(o=>o.setName("message").setDescription("نص الرد").setRequired(true)),
+  new SlashCommandBuilder().setName("ban").setDescription("حظر عضو").setDefaultMemberPermissions(PermissionFlagsBits.BanMembers).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)).addStringOption(o=>o.setName("reason").setDescription("السبب")),
+  new SlashCommandBuilder().setName("kick").setDescription("طرد عضو").setDefaultMemberPermissions(PermissionFlagsBits.KickMembers).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)).addStringOption(o=>o.setName("reason").setDescription("السبب")),
+  new SlashCommandBuilder().setName("timeout").setDescription("تايم أوت لعضو").setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)).addIntegerOption(o=>o.setName("minutes").setDescription("الدقايق").setRequired(true).setMinValue(1).setMaxValue(40320)).addStringOption(o=>o.setName("reason").setDescription("السبب")),
+  new SlashCommandBuilder().setName("warn").setDescription("تحذير عضو").setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)).addStringOption(o=>o.setName("reason").setDescription("السبب").setRequired(true)),
+  new SlashCommandBuilder().setName("warnings").setDescription("عرض تحذيرات عضو").setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)),
+  new SlashCommandBuilder().setName("clear").setDescription("مسح من 1 لـ 100 رسالة").setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages).addIntegerOption(o=>o.setName("amount").setDescription("العدد").setRequired(true).setMinValue(1).setMaxValue(100)),
+  new SlashCommandBuilder().setName("ticket-panel").setDescription("نشر لوحة التكتات").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName("points").setDescription("عرض نقاط الستاف").addUserOption(o=>o.setName("user").setDescription("عضو الستاف")),
+  new SlashCommandBuilder().setName("addpoints").setDescription("إضافة نقاط ستاف").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).addUserOption(o=>o.setName("user").setDescription("عضو الستاف").setRequired(true)).addIntegerOption(o=>o.setName("amount").setDescription("النقاط").setRequired(true).setMinValue(1).setMaxValue(1000))
 ].map(x=>x.toJSON());
 
 async function registerCommands() {
@@ -104,9 +104,9 @@ async function moderate(action, actor, target, reason, minutes, channel) {
   if (action === "ban") await target.ban({reason:auditReason});
   else if (action === "kick") await target.kick(auditReason);
   else await target.timeout(minutes * 60000, auditReason);
-  const fields = [["Action",action],["Target",target.user.tag],["Moderator",actor.user.tag],["Reason",reason]];
-  if (action === "timeout") fields.push(["Duration",minutes+" min"]);
-  await modLog(target.guild, "Moderation", fields);
+  const fields = [["الإجراء",action],["الهدف",target.user.tag],["المودريتور",actor.user.tag],["السبب",reason]];
+  if (action === "timeout") fields.push(["المدة",minutes+" min"]);
+  await modLog(target.guild, "مودريشن", fields);
   if (channel) await channel.send({content:actionNotice(action,target,reason,minutes),allowedMentions:{parse:[]}}).catch(console.error);
   return null;
 }
@@ -116,13 +116,13 @@ async function automod(message) {
   if (message.member?.permissions.has(PermissionFlagsBits.ManageMessages)) return;
   const text = message.content.toLowerCase();
   let reason = null;
-  if (BANNED_WORDS.some(word => text.includes(word))) reason = "Banned word";
-  else if (PHISHING_PATTERNS.some(pattern => pattern.test(message.content))) reason = "Phishing link";
+  if (BANNED_WORDS.some(word => text.includes(word))) reason = "كلمة ممنوعة";
+  else if (PHISHING_PATTERNS.some(pattern => pattern.test(message.content))) reason = "رابط تصيد";
   if (!reason) return;
   await message.delete().catch(()=>{});
-  const notice = await message.channel.send({content:message.author.toString()+" your message was removed: "+reason+"."}).catch(()=>null);
+  const notice = await message.channel.send({content:message.author.toString()+" اتمسحت رسالتك: "+reason+"."}).catch(()=>null);
   if (notice) setTimeout(()=>notice.delete().catch(()=>{}), 5000);
-  await modLog(message.guild,"Automod: message removed",[["User",message.author.tag],["Channel",message.channel.name],["Reason",reason],["Content",message.content]]);
+  await modLog(message.guild,"أوتومود: رسالة اتمسحت",[["المستخدم",message.author.tag],["الروم",message.channel.name],["السبب",reason],["المحتوى",message.content]]);
 }
 
 async function applyStrikes(guild, user, total) {
@@ -131,7 +131,7 @@ async function applyStrikes(guild, user, total) {
   if (!member || !member.moderatable) return null;
   const reason = "Automatic timeout: reached "+total+" warnings";
   await member.timeout(STRIKE_TIMEOUT_MINUTES * 60000, reason);
-  await modLog(guild,"Automatic strike timeout",[["Target",user.tag],["Warnings",total],["Duration",STRIKE_TIMEOUT_MINUTES+" min"]]);
+  await modLog(guild,"تايم أوت تلقائي (تحذيرات)",[["الهدف",user.tag],["التحذيرات",total],["المدة",STRIKE_TIMEOUT_MINUTES+" min"]]);
   return STRIKE_TIMEOUT_MINUTES;
 }
 
@@ -139,7 +139,7 @@ async function warnMember(channel, guild, user, moderator, reason) {
   await db.query("INSERT INTO warnings(guild_id,user_id,moderator_id,reason) VALUES($1,$2,$3,$4)",[guild.id,user.id,moderator.id,reason]);
   const r=await db.query("SELECT COUNT(*)::int AS total FROM warnings WHERE guild_id=$1 AND user_id=$2",[guild.id,user.id]);
   const total=r.rows[0].total;
-  await modLog(guild,"Warning",[["Target",user.tag],["Moderator",moderator.tag],["Reason",reason],["Total",total]]);
+  await modLog(guild,"تحذير",[["الهدف",user.tag],["المودريتور",moderator.tag],["السبب",reason],["الإجمالي",total]]);
   const strike=await applyStrikes(guild,user,total);
   const notice=`⚠️ تحذير لـ ${user.tag} (الإجمالي: ${total}).\nالسبب: ${reason}`+(strike?`\n⏳ تم عمل تايم أوت تلقائي لمدة ${strike} دقيقة بسبب الوصول للحد.`:"");
   if (channel) await channel.send({content:notice,allowedMentions:{parse:[]}}).catch(console.error);
@@ -161,9 +161,9 @@ async function postTicketPanel(channel) {
 
 async function createTicket(interaction) {
   const guild = interaction.guild;
-  if (!guild) return interaction.reply({content:"Use tickets inside a server.",flags:MessageFlags.Ephemeral});
+  if (!guild) return interaction.reply({content:"التكتات بتتفتح جوه السيرفر بس.",flags:MessageFlags.Ephemeral});
   const old = guild.channels.cache.find(c=>c.topic === "ticket-owner:" + interaction.user.id);
-  if (old) return interaction.reply({content:"You already have a ticket: " + old,flags:MessageFlags.Ephemeral});
+  if (old) return interaction.reply({content:"عندك تكت مفتوح بالفعل: " + old,flags:MessageFlags.Ephemeral});
   const channel = await guild.channels.create({
     name:"ticket-" + interaction.user.username.toLowerCase().replace(/[^a-z0-9-]/g,"").slice(0,15),
     type:ChannelType.GuildText,
@@ -179,57 +179,57 @@ async function createTicket(interaction) {
     new ButtonBuilder().setCustomId("ticket:claim").setLabel("Claim").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId("ticket:close").setLabel("Close Ticket").setStyle(ButtonStyle.Danger)
   );
-  await channel.send({content:interaction.user.toString() + " Thanks for contacting support. Describe your issue here.",components:[row]});
-  await modLog(guild, "Ticket opened", [["User",interaction.user.tag],["Channel",channel.name]]);
-  return interaction.reply({content:"Ticket created: " + channel,flags:MessageFlags.Ephemeral});
+  await channel.send({content:interaction.user.toString() + " أهلاً بيك في الدعم. اكتب مشكلتك هنا.",components:[row]});
+  await modLog(guild, "فتح تكت", [["المستخدم",interaction.user.tag],["الروم",channel.name]]);
+  return interaction.reply({content:"تم فتح التكت: " + channel,flags:MessageFlags.Ephemeral});
 }
 
 async function slash(interaction) {
   const name = interaction.commandName;
   const guild = interaction.guild;
-  if (name==="ping") return interaction.editReply({content:"Pong! " + client.ws.ping + "ms",flags:MessageFlags.Ephemeral});
-  if (name==="help") return interaction.editReply({content:"General: /ping /help /userinfo /announce /points\nOwner: /say /reply\nModeration: /ban /kick /timeout /warn /warnings /clear\nTickets: /ticket-panel /ticket-add\nStaff: /points /addpoints\nAutomod runs automatically (banned words and phishing links).",flags:MessageFlags.Ephemeral});
+  if (name==="ping") return interaction.editReply({content:"🏓 البنج: " + client.ws.ping + "ms",flags:MessageFlags.Ephemeral});
+  if (name==="help") return interaction.editReply({content:"🛠️ الأوامر:\nعامة: /ping /help /userinfo /points\nإعلانات: /announce\nالأونر: /say /reply\nالمودريشن: /ban /kick /timeout /warn /warnings /clear\nالتكتات: /ticket-panel /ticket-add\nالستاف: /points /addpoints\nالأوتومود شغال لوحده (كلمات ممنوعة وروابط تصيد).",flags:MessageFlags.Ephemeral});
   if (name==="announce") {
     const embed=new EmbedBuilder().setColor(0xFEE75C).setTitle(clean(interaction.options.getString("title",true)).slice(0,256)).setDescription(clean(interaction.options.getString("message",true))).setFooter({text:"Announced by "+interaction.user.tag}).setTimestamp();
     await interaction.channel.send({embeds:[embed]});
-    await modLog(guild,"Announcement posted",[["Channel",interaction.channel.name],["By",interaction.user.tag],["Title",interaction.options.getString("title",true)]]);
-    return interaction.editReply({content:"Announcement posted.",flags:MessageFlags.Ephemeral});
+    await modLog(guild,"نشر إعلان",[["الروم",interaction.channel.name],["بواسطة",interaction.user.tag],["العنوان",interaction.options.getString("title",true)]]);
+    return interaction.editReply({content:"تم نشر الإعلان ✅",flags:MessageFlags.Ephemeral});
   }
   if (name==="ticket-add") {
-    if(!interaction.channel.topic?.startsWith("ticket-owner:")) return interaction.editReply({content:"Use this inside a ticket channel.",flags:MessageFlags.Ephemeral});
+    if(!interaction.channel.topic?.startsWith("ticket-owner:")) return interaction.editReply({content:"الأمر ده بيتستخدم جوه روم تكت بس.",flags:MessageFlags.Ephemeral});
     const user=interaction.options.getUser("user",true);
     await interaction.channel.permissionOverwrites.edit(user.id,{ViewChannel:true,SendMessages:true,ReadMessageHistory:true});
-    await modLog(guild,"Member added to ticket",[["Channel",interaction.channel.name],["Member",user.tag],["By",interaction.user.tag]]);
-    return interaction.editReply({content:user.tag+" added to this ticket.",flags:MessageFlags.Ephemeral});
+    await modLog(guild,"إضافة عضو لتكت",[["الروم",interaction.channel.name],["العضو",user.tag],["بواسطة",interaction.user.tag]]);
+    return interaction.editReply({content:user.tag+" اتضاف للتكت ✅",flags:MessageFlags.Ephemeral});
   }
   if (name==="userinfo") {
     const user=interaction.options.getUser("user")||interaction.user;
     const member=guild ? await guild.members.fetch(user.id).catch(()=>null) : null;
-    const lines=[user.tag,"ID: "+user.id,"Account created: "+unix(user.createdAt)];
-    lines.push(member?.joinedAt ? "Joined server: "+unix(member.joinedAt) : "Not a member of this server.");
+    const lines=[user.tag,"الـ ID: "+user.id,"تاريخ إنشاء الحساب: "+unix(user.createdAt)];
+    lines.push(member?.joinedAt ? "تاريخ الدخول للسيرفر: "+unix(member.joinedAt) : "مش عضو في السيرفر.");
     return interaction.editReply({content:clean(lines.join("\n")),flags:MessageFlags.Ephemeral});
   }
   if (name==="say") {
-    if (!ownerOnly(interaction.user.id)) return interaction.editReply({content:"You are not allowed to use this command.",flags:MessageFlags.Ephemeral});
+    if (!ownerOnly(interaction.user.id)) return interaction.editReply({content:"ملكش صلاحية تستخدم الأمر ده.",flags:MessageFlags.Ephemeral});
     const msg=clean(interaction.options.getString("message",true)), user=interaction.options.getUser("user"), count=interaction.options.getInteger("count")||1;
-    await interaction.editReply({content:"Sending...",flags:MessageFlags.Ephemeral});
+    await interaction.editReply({content:"جاري الإرسال...",flags:MessageFlags.Ephemeral});
     for(let i=0;i<count;i++) await interaction.channel.send({content:(user?user.toString()+" ":"")+msg,allowedMentions:{users:user?[user.id]:[]}});
-    return interaction.editReply("Done.");
+    return interaction.editReply("تم ✅");
   }
   if (name==="reply") {
-    if (!ownerOnly(interaction.user.id)) return interaction.editReply({content:"You are not allowed to use this command.",flags:MessageFlags.Ephemeral});
+    if (!ownerOnly(interaction.user.id)) return interaction.editReply({content:"ملكش صلاحية تستخدم الأمر ده.",flags:MessageFlags.Ephemeral});
     const id=interaction.options.getString("message_id",true);
-    if(!/^\d{17,20}$/.test(id)) return interaction.editReply({content:"Invalid message ID.",flags:MessageFlags.Ephemeral});
+    if(!/^\d{17,20}$/.test(id)) return interaction.editReply({content:"ID الرسالة غلط.",flags:MessageFlags.Ephemeral});
     const target=await interaction.channel.messages.fetch(id).catch(()=>null);
-    if(!target) return interaction.editReply({content:"Message not found in this channel.",flags:MessageFlags.Ephemeral});
+    if(!target) return interaction.editReply({content:"الرسالة مش موجودة في الروم ده.",flags:MessageFlags.Ephemeral});
     await target.reply({content:clean(interaction.options.getString("message",true)),allowedMentions:{repliedUser:false}});
-    return interaction.editReply({content:"Reply sent.",flags:MessageFlags.Ephemeral});
+    return interaction.editReply({content:"تم إرسال الرد ✅",flags:MessageFlags.Ephemeral});
   }
   if(["ban","kick","timeout"].includes(name)) {
     const user=interaction.options.getUser("user",true);
     const target=await guild.members.fetch(user.id).catch(()=>null);
     const actor=await guild.members.fetch(interaction.user.id);
-    const reason=clean(interaction.options.getString("reason")||"Action by "+interaction.user.tag);
+    const reason=clean(interaction.options.getString("reason")||"عمل بواسطة "+interaction.user.tag);
     const minutes=name==="timeout"?interaction.options.getInteger("minutes",true):0;
     const error=await moderate(name,actor,target,reason,minutes,interaction.channel);
     return interaction.editReply({content:error||"تم تنفيذ "+ACTION_AR[name]+" على "+user.tag+" ✅",flags:MessageFlags.Ephemeral});
@@ -248,25 +248,25 @@ async function slash(interaction) {
   }
   if(name==="clear") {
     const deleted=await interaction.channel.bulkDelete(interaction.options.getInteger("amount",true),true);
-    await modLog(guild,"Messages cleared",[["Channel",interaction.channel.name],["Moderator",interaction.user.tag],["Deleted",deleted.size]]);
+    await modLog(guild,"مسح رسايل",[["الروم",interaction.channel.name],["المودريتور",interaction.user.tag],["المحذوف",deleted.size]]);
     return interaction.editReply({content:"تم مسح "+deleted.size+" رسالة. الرسايل الأقدم من 14 يوم بتتجاهل.",flags:MessageFlags.Ephemeral});
   }
   if(name==="ticket-panel") {
     await postTicketPanel(interaction.channel);
-    return interaction.editReply({content:"Ticket panel posted.",flags:MessageFlags.Ephemeral});
+    return interaction.editReply({content:"تم نشر لوحة التكتات ✅",flags:MessageFlags.Ephemeral});
   }
   if(name==="points") {
     if(!db) return interaction.editReply({content:NO_DB,flags:MessageFlags.Ephemeral});
     const user=interaction.options.getUser("user")||interaction.user;
     const r=await db.query("SELECT points FROM staff_points WHERE guild_id=$1 AND user_id=$2",[guild.id,user.id]);
-    return interaction.editReply({content:user.tag+" has "+(r.rows[0]?.points||0)+" points.",flags:MessageFlags.Ephemeral});
+    return interaction.editReply({content:user.tag+" عنده "+(r.rows[0]?.points||0)+" نقطة.",flags:MessageFlags.Ephemeral});
   }
   if(name==="addpoints") {
     if(!db) return interaction.editReply({content:NO_DB,flags:MessageFlags.Ephemeral});
     const user=interaction.options.getUser("user",true), amount=interaction.options.getInteger("amount",true);
     const r=await db.query("INSERT INTO staff_points(guild_id,user_id,points) VALUES($1,$2,$3) ON CONFLICT(guild_id,user_id) DO UPDATE SET points=staff_points.points+EXCLUDED.points RETURNING points",[guild.id,user.id,amount]);
-    await modLog(guild,"Staff points added",[["Staff",user.tag],["By",interaction.user.tag],["Added",amount],["Total",r.rows[0].points]]);
-    return interaction.editReply({content:"Added "+amount+" points to "+user.tag+". Total: "+r.rows[0].points,flags:MessageFlags.Ephemeral});
+    await modLog(guild,"إضافة نقاط ستاف",[["الستاف",user.tag],["بواسطة",interaction.user.tag],["المضاف",amount],["الإجمالي",r.rows[0].points]]);
+    return interaction.editReply({content:"تم إضافة "+amount+" نقطة لـ "+user.tag+". الإجمالي: "+r.rows[0].points,flags:MessageFlags.Ephemeral});
   }
 }
 
@@ -300,7 +300,7 @@ async function prefix(message) {
     if(!member.permissions.has(PermissionFlagsBits.ManageMessages)) return message.reply("ملكش صلاحية تمسح الرسايل.");
     const n=Number(args[0]); if(!Number.isInteger(n)||n<1||n>100) return message.reply("الاستخدام: "+PREFIX+"clear 1-100");
     const result=await message.channel.bulkDelete(n,true);
-    await modLog(guild,"Messages cleared",[["Channel",message.channel.name],["Moderator",message.author.tag],["Deleted",result.size]]);
+    await modLog(guild,"مسح رسايل",[["الروم",message.channel.name],["المودريتور",message.author.tag],["المحذوف",result.size]]);
     return message.reply("تم مسح "+result.size+" رسالة.");
   }
   if(["ban","kick","timeout"].includes(name)) {
@@ -350,18 +350,18 @@ client.on(Events.InteractionCreate,async interaction=>{
     if(interaction.isButton() && interaction.customId==="ticket:create") await createTicket(interaction);
     if(interaction.isButton() && interaction.customId==="ticket:claim") {
       if(!interaction.memberPermissions?.has(PermissionFlagsBits.ManageChannels))
-        return interaction.reply({content:"Only moderators can claim tickets.",flags:MessageFlags.Ephemeral});
-      await modLog(interaction.guild,"Ticket claimed",[["Channel",interaction.channel.name],["Staff",interaction.user.tag]]);
-      return interaction.reply({content:"🎫 Ticket claimed by "+interaction.user.toString()+"."});
+        return interaction.reply({content:"بس المودريتورز يقدروا يستلموا التكتات.",flags:MessageFlags.Ephemeral});
+      await modLog(interaction.guild,"استلام تكت",[["الروم",interaction.channel.name],["الستاف",interaction.user.tag]]);
+      return interaction.reply({content:"🎫 التكت اتستلم بواسطة "+interaction.user.toString()+"."});
     }
     if(interaction.isButton() && interaction.customId==="ticket:close") {
       const channel=interaction.channel, owner=channel.topic?.replace("ticket-owner:","");
       if(owner!==interaction.user.id && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageChannels))
-        return interaction.reply({content:"Only the ticket owner or a moderator can close this ticket.",flags:MessageFlags.Ephemeral});
+        return interaction.reply({content:"بس صاحب التكت أو مود يقدر يقفل التكت ده.",flags:MessageFlags.Ephemeral});
       if(db) await db.query("UPDATE tickets SET status='closed' WHERE channel_id=$1",[channel.id]);
-      await modLog(interaction.guild,"Ticket closed",[["Channel",channel.name],["Closed by",interaction.user.tag]]);
-      await interaction.reply({content:"Ticket closed. This channel will be deleted in 5 seconds."});
-      setTimeout(()=>channel.delete("Ticket closed").catch(()=>{}),5000);
+      await modLog(interaction.guild,"قفل تكت",[["الروم",channel.name],["قفله",interaction.user.tag]]);
+      await interaction.reply({content:"تم قفل التكت. الروم هيتمسح خلال 5 ثواني."});
+      setTimeout(()=>channel.delete("قفل تكت").catch(()=>{}),5000);
     }
   } catch(error) {
     console.error(error);
@@ -379,11 +379,11 @@ client.on(Events.MessageCreate,message=>{
 });
 client.on(Events.MessageDelete,message=>{
   if(!message.guild || message.author?.bot) return;
-  modLog(message.guild,"Message deleted",[["Author",message.author?.tag],["Channel",message.channel?.name],["Content",message.content]]).catch(console.error);
+  modLog(message.guild,"رسالة اتمسحت",[["الكاتب",message.author?.tag],["الروم",message.channel?.name],["المحتوى",message.content]]).catch(console.error);
 });
 client.on(Events.GuildMemberAdd,async member=>{
   const channel=WELCOME_CHANNEL_ID && member.guild.channels.cache.get(WELCOME_CHANNEL_ID);
-  if(channel?.isTextBased()) channel.send("Welcome "+member.toString()+" to **"+member.guild.name+"**!").catch(console.error);
+  if(channel?.isTextBased()) channel.send("أهلاً بيك يا "+member.toString()+" في **"+member.guild.name+"**! 🎉").catch(console.error);
   if(AUTOROLE_ID) await member.roles.add(AUTOROLE_ID,"Autorole").catch(console.error);
 });
 process.on("unhandledRejection",error=>console.error("Unhandled rejection:",error));
