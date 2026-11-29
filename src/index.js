@@ -67,6 +67,14 @@ const commands = [
   new SlashCommandBuilder().setName("warnings").setDescription("عرض تحذيرات عضو").setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)),
   new SlashCommandBuilder().setName("clear").setDescription("مسح من 1 لـ 100 رسالة").setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages).addIntegerOption(o=>o.setName("amount").setDescription("العدد").setRequired(true).setMinValue(1).setMaxValue(100)),
   new SlashCommandBuilder().setName("ticket-panel").setDescription("نشر لوحة التكتات").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName("lock").setDescription("قفل الروم الحالي عن الكتابة للكل").setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
+  new SlashCommandBuilder().setName("unlock").setDescription("فتح الروم الحالي للكتابة").setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
+  new SlashCommandBuilder().setName("slowmode").setDescription("تحديد وقت الانتظار بين الرسايل بالثواني (0 للإلغاء)").setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels).addIntegerOption(o=>o.setName("seconds").setDescription("الثواني من 0 لـ 21600").setRequired(true).setMinValue(0).setMaxValue(21600)),
+  new SlashCommandBuilder().setName("serverinfo").setDescription("عرض معلومات السيرفر"),
+  new SlashCommandBuilder().setName("avatar").setDescription("عرض صورة عضو").addUserOption(o=>o.setName("user").setDescription("العضو")),
+  new SlashCommandBuilder().setName("poll").setDescription("إنشاء تصويت بسيط").addStringOption(o=>o.setName("question").setDescription("السؤال").setRequired(true)).addStringOption(o=>o.setName("option1").setDescription("الاختيار الأول").setRequired(true)).addStringOption(o=>o.setName("option2").setDescription("الاختيار التاني").setRequired(true)).addStringOption(o=>o.setName("option3").setDescription("اختيار تالت (اختياري)")),
+  new SlashCommandBuilder().setName("role-add").setDescription("إعطاء رول لعضو").setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)).addRoleOption(o=>o.setName("role").setDescription("الرول").setRequired(true)),
+  new SlashCommandBuilder().setName("role-remove").setDescription("شيل رول من عضو").setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)).addRoleOption(o=>o.setName("role").setDescription("الرول").setRequired(true)),
   new SlashCommandBuilder().setName("points").setDescription("عرض نقاط الستاف").addUserOption(o=>o.setName("user").setDescription("عضو الستاف")),
   new SlashCommandBuilder().setName("addpoints").setDescription("إضافة نقاط ستاف").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).addUserOption(o=>o.setName("user").setDescription("عضو الستاف").setRequired(true)).addIntegerOption(o=>o.setName("amount").setDescription("النقاط").setRequired(true).setMinValue(1).setMaxValue(1000))
 ].map(x=>x.toJSON());
@@ -153,6 +161,17 @@ async function listWarnings(guild, user) {
   return clean(user.tag+" — آخر "+r.rows.length+" تحذيرات:\n"+lines.join("\n"));
 }
 
+function parseTicketTopic(topic) {
+  const text = topic || "";
+  const owner = text.match(/ticket-owner:(\d{17,20})/)?.[1] || null;
+  const claimedBy = text.match(/claimed:(\d{17,20})/)?.[1] || null;
+  return { owner, claimedBy };
+}
+
+function buildTicketTopic(owner, claimedBy) {
+  return "ticket-owner:" + owner + (claimedBy ? ";claimed:" + claimedBy : "");
+}
+
 async function postTicketPanel(channel) {
   const embed = new EmbedBuilder().setColor(0x5865F2).setTitle("Support Tickets").setDescription("Press the button below to open a private support ticket.");
   const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("ticket:create").setLabel("Create Ticket").setStyle(ButtonStyle.Primary));
@@ -162,12 +181,12 @@ async function postTicketPanel(channel) {
 async function createTicket(interaction) {
   const guild = interaction.guild;
   if (!guild) return interaction.reply({content:"التكتات بتتفتح جوه السيرفر بس.",flags:MessageFlags.Ephemeral});
-  const old = guild.channels.cache.find(c=>c.topic === "ticket-owner:" + interaction.user.id);
+  const old = guild.channels.cache.find(c=>parseTicketTopic(c.topic).owner === interaction.user.id);
   if (old) return interaction.reply({content:"عندك تكت مفتوح بالفعل: " + old,flags:MessageFlags.Ephemeral});
   const channel = await guild.channels.create({
     name:"ticket-" + interaction.user.username.toLowerCase().replace(/[^a-z0-9-]/g,"").slice(0,15),
     type:ChannelType.GuildText,
-    topic:"ticket-owner:" + interaction.user.id,
+    topic:buildTicketTopic(interaction.user.id),
     permissionOverwrites:[
       {id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
       {id:interaction.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},
@@ -188,12 +207,60 @@ async function slash(interaction) {
   const name = interaction.commandName;
   const guild = interaction.guild;
   if (name==="ping") return interaction.editReply({content:"🏓 البنج: " + client.ws.ping + "ms",flags:MessageFlags.Ephemeral});
-  if (name==="help") return interaction.editReply({content:"🛠️ الأوامر:\nعامة: /ping /help /userinfo /points\nإعلانات: /announce\nالأونر: /say /reply\nالمودريشن: /ban /kick /timeout /warn /warnings /clear\nالتكتات: /ticket-panel /ticket-add\nالستاف: /points /addpoints\nالأوتومود شغال لوحده (كلمات ممنوعة وروابط تصيد).",flags:MessageFlags.Ephemeral});
+  if (name==="help") return interaction.editReply({content:"🛠️ **الأوامر**\n**عامة:** /ping /help /userinfo /avatar /serverinfo /poll\n**إعلانات:** /announce\n**المودريشن:** /ban /kick /timeout /warn /warnings /clear\n**الرومات:** /lock /unlock /slowmode\n**الرولات:** /role-add /role-remove\n**التكتات:** /ticket-panel /ticket-add (+ زر استلام وقفل)\n**الستاف:** /points /addpoints\n**الأونر:** /say /reply\n\nالأوتومود شغال لوحده (كلمات ممنوعة وروابط تصيد).",flags:MessageFlags.Ephemeral});
   if (name==="announce") {
     const embed=new EmbedBuilder().setColor(0xFEE75C).setTitle(clean(interaction.options.getString("title",true)).slice(0,256)).setDescription(clean(interaction.options.getString("message",true))).setFooter({text:"Announced by "+interaction.user.tag}).setTimestamp();
     await interaction.channel.send({embeds:[embed]});
     await modLog(guild,"نشر إعلان",[["الروم",interaction.channel.name],["بواسطة",interaction.user.tag],["العنوان",interaction.options.getString("title",true)]]);
     return interaction.editReply({content:"تم نشر الإعلان ✅",flags:MessageFlags.Ephemeral});
+  }
+  if (name==="lock" || name==="unlock") {
+    const everyone=guild.roles.everyone.id;
+    const locked=name==="lock";
+    await interaction.channel.permissionOverwrites.edit(everyone,{SendMessages:locked?false:null});
+    await modLog(guild,locked?"قفل روم":"فتح روم",[["الروم",interaction.channel.name],["بواسطة",interaction.user.tag]]);
+    return interaction.editReply({content:locked?"🔒 الروم اتقفل.":"🔓 الروم اتفتح.",flags:MessageFlags.Ephemeral});
+  }
+  if (name==="slowmode") {
+    const seconds=interaction.options.getInteger("seconds",true);
+    await interaction.channel.setRateLimitPerUser(seconds,"Slowmode via command");
+    return interaction.editReply({content:seconds?"⏱️ السلو مود اتحط على "+seconds+" ثانية.":"⏱️ السلو مود اتلغى.",flags:MessageFlags.Ephemeral});
+  }
+  if (name==="serverinfo") {
+    const embed=new EmbedBuilder().setColor(0x57F287).setTitle(guild.name).setThumbnail(guild.iconURL())
+      .addFields(
+        {name:"الـ ID",value:guild.id,inline:true},
+        {name:"الأعضاء",value:String(guild.memberCount),inline:true},
+        {name:"تاريخ الإنشاء",value:unix(guild.createdAt),inline:true},
+        {name:"الرومات",value:String(guild.channels.cache.size),inline:true},
+        {name:"الرولات",value:String(guild.roles.cache.size),inline:true},
+        {name:"المالك",value:"<@"+guild.ownerId+">",inline:true}
+      );
+    return interaction.editReply({embeds:[embed],flags:MessageFlags.Ephemeral});
+  }
+  if (name==="avatar") {
+    const user=interaction.options.getUser("user")||interaction.user;
+    const embed=new EmbedBuilder().setColor(0x5865F2).setTitle("صورة "+user.tag).setImage(user.displayAvatarURL({size:1024}));
+    return interaction.editReply({embeds:[embed]});
+  }
+  if (name==="poll") {
+    const options=["option1","option2","option3"].map(k=>interaction.options.getString(k)).filter(Boolean);
+    const numbers=["1️⃣","2️⃣","3️⃣"];
+    const embed=new EmbedBuilder().setColor(0x5865F2).setTitle("📊 "+clean(interaction.options.getString("question",true)).slice(0,256))
+      .setDescription(options.map((o,i)=>numbers[i]+" "+o).join("\n")).setFooter({text:"اتعمل بواسطة "+interaction.user.tag});
+    const poll=await interaction.channel.send({embeds:[embed]});
+    for(let i=0;i<options.length;i++) await poll.react(numbers[i]).catch(()=>{});
+    return interaction.editReply({content:"تم نشر التصويت ✅",flags:MessageFlags.Ephemeral});
+  }
+  if (name==="role-add" || name==="role-remove") {
+    const user=interaction.options.getUser("user",true), role=interaction.options.getRole("role",true);
+    const target=await guild.members.fetch(user.id).catch(()=>null);
+    if(!target) return interaction.editReply({content:"العضو ده مش موجود في السيرفر.",flags:MessageFlags.Ephemeral});
+    if(role.managed || role.position>=guild.members.me.roles.highest.position) return interaction.editReply({content:"مش قادر أدي الرول ده. رولي لازم يكون أعلى منه.",flags:MessageFlags.Ephemeral});
+    if(name==="role-add") await target.roles.add(role,"Via command");
+    else await target.roles.remove(role,"Via command");
+    await modLog(guild,name==="role-add"?"إعطاء رول":"شيل رول",[["العضو",user.tag],["الرول",role.name],["بواسطة",interaction.user.tag]]);
+    return interaction.editReply({content:(name==="role-add"?"اتعطى ":"اتشال ")+"الرول "+role.name+" "+(name==="role-add"?"لـ ":"من ")+user.tag+" ✅",flags:MessageFlags.Ephemeral});
   }
   if (name==="ticket-add") {
     if(!interaction.channel.topic?.startsWith("ticket-owner:")) return interaction.editReply({content:"الأمر ده بيتستخدم جوه روم تكت بس.",flags:MessageFlags.Ephemeral});
@@ -349,14 +416,21 @@ client.on(Events.InteractionCreate,async interaction=>{
     }
     if(interaction.isButton() && interaction.customId==="ticket:create") await createTicket(interaction);
     if(interaction.isButton() && interaction.customId==="ticket:claim") {
-      if(!interaction.memberPermissions?.has(PermissionFlagsBits.ManageChannels))
+      const staff=await interaction.guild.members.fetch(interaction.user.id).catch(()=>null);
+      if(!staff?.permissions.has(PermissionFlagsBits.ManageChannels))
         return interaction.reply({content:"بس المودريتورز يقدروا يستلموا التكتات.",flags:MessageFlags.Ephemeral});
+      const ticket=parseTicketTopic(interaction.channel.topic);
+      if(!ticket.owner) return interaction.reply({content:"الروم ده مش تكت.",flags:MessageFlags.Ephemeral});
+      if(ticket.claimedBy) return interaction.reply({content:"التكت ده متستلم بالفعل بواسطة <@"+ticket.claimedBy+">.",flags:MessageFlags.Ephemeral});
+      await interaction.channel.setTopic(buildTicketTopic(ticket.owner, interaction.user.id));
       await modLog(interaction.guild,"استلام تكت",[["الروم",interaction.channel.name],["الستاف",interaction.user.tag]]);
-      return interaction.reply({content:"🎫 التكت اتستلم بواسطة "+interaction.user.toString()+"."});
+      return interaction.reply({content:"🎫 التكت اتستلم بواسطة "+interaction.user.toString()+". ✅"});
     }
     if(interaction.isButton() && interaction.customId==="ticket:close") {
-      const channel=interaction.channel, owner=channel.topic?.replace("ticket-owner:","");
-      if(owner!==interaction.user.id && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageChannels))
+      const channel=interaction.channel, owner=parseTicketTopic(channel.topic).owner;
+      if(!owner) return interaction.reply({content:"الروم ده مش تكت.",flags:MessageFlags.Ephemeral});
+      const staff=await interaction.guild.members.fetch(interaction.user.id).catch(()=>null);
+      if(owner!==interaction.user.id && !staff?.permissions.has(PermissionFlagsBits.ManageChannels))
         return interaction.reply({content:"بس صاحب التكت أو مود يقدر يقفل التكت ده.",flags:MessageFlags.Ephemeral});
       if(db) await db.query("UPDATE tickets SET status='closed' WHERE channel_id=$1",[channel.id]);
       await modLog(interaction.guild,"قفل تكت",[["الروم",channel.name],["قفله",interaction.user.tag]]);
