@@ -25,12 +25,15 @@ const client = new Client({
 const db = DATABASE_URL ? new Pool({ connectionString: DATABASE_URL, ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: false } : undefined }) : null;
 if (db) db.on("error", error => console.error("Database pool error:", error));
 
-const STAFF_ROLE_ID = process.env.STAFF_ROLE_ID;
+const ENV_STAFF_ROLE_ID = process.env.STAFF_ROLE_ID;
+const staffRoles = new Map();
+const staffRoleFor = guildId => staffRoles.get(guildId) || ENV_STAFF_ROLE_ID || null;
 const ownerOnly = id => id === OWNER_ID;
 function isStaff(member) {
   if (!member) return false;
   if (member.permissions.has(PermissionFlagsBits.ManageChannels)) return true;
-  return Boolean(STAFF_ROLE_ID && member.roles.cache.has(STAFF_ROLE_ID));
+  const roleId = staffRoleFor(member.guild.id);
+  return Boolean(roleId && member.roles.cache.has(roleId));
 }
 async function canControl(guild, userId) {
   if (ownerOnly(userId)) return true;
@@ -61,6 +64,9 @@ async function setupDb() {
   await db.query("CREATE TABLE IF NOT EXISTS staff_points (guild_id TEXT NOT NULL, user_id TEXT NOT NULL, points INTEGER NOT NULL DEFAULT 0 CHECK(points >= 0), PRIMARY KEY(guild_id,user_id))");
   await db.query("CREATE TABLE IF NOT EXISTS warnings (id BIGSERIAL PRIMARY KEY, guild_id TEXT NOT NULL, user_id TEXT NOT NULL, moderator_id TEXT NOT NULL, reason TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())");
   await db.query("CREATE INDEX IF NOT EXISTS warnings_guild_user_idx ON warnings(guild_id,user_id)");
+  await db.query("CREATE TABLE IF NOT EXISTS guild_settings (guild_id TEXT PRIMARY KEY, staff_role_id TEXT)");
+  const settings = await db.query("SELECT guild_id, staff_role_id FROM guild_settings WHERE staff_role_id IS NOT NULL");
+  for (const row of settings.rows) staffRoles.set(row.guild_id, row.staff_role_id);
   await db.query("CREATE TABLE IF NOT EXISTS balances (guild_id TEXT NOT NULL, user_id TEXT NOT NULL, coins BIGINT NOT NULL DEFAULT 0, last_daily TIMESTAMPTZ, last_work TIMESTAMPTZ, PRIMARY KEY(guild_id,user_id))");
   await db.query("CREATE TABLE IF NOT EXISTS levels (guild_id TEXT NOT NULL, user_id TEXT NOT NULL, xp BIGINT NOT NULL DEFAULT 0, PRIMARY KEY(guild_id,user_id))");
 }
@@ -71,15 +77,15 @@ const commands = [
   new SlashCommandBuilder().setName("userinfo").setDescription("عرض معلومات عن عضو").addUserOption(o=>o.setName("user").setDescription("العضو")),
   new SlashCommandBuilder().setName("announce").setDescription("نشر إعلان في الروم الحالي").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).addStringOption(o=>o.setName("title").setDescription("العنوان").setRequired(true)).addStringOption(o=>o.setName("message").setDescription("نص الإعلان").setRequired(true)),
   new SlashCommandBuilder().setName("ticket-add").setDescription("إضافة عضو للتكت الحالي").setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)),
-  new SlashCommandBuilder().setName("say").setDescription("إرسال رسالة (للأونر بس)").addStringOption(o=>o.setName("message").setDescription("الرسالة").setRequired(true)).addUserOption(o=>o.setName("user").setDescription("منشن اختياري")).addIntegerOption(o=>o.setName("count").setDescription("عدد المرات من 1 لـ 20").setMinValue(1).setMaxValue(20)),
-  new SlashCommandBuilder().setName("reply").setDescription("الرد على رسالة بالـ ID (للأونر بس)").addStringOption(o=>o.setName("message_id").setDescription("ID الرسالة").setRequired(true)).addStringOption(o=>o.setName("message").setDescription("نص الرد").setRequired(true)),
+  new SlashCommandBuilder().setName("say").setDescription("إرسال رسالة (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.Administrator).addStringOption(o=>o.setName("message").setDescription("الرسالة").setRequired(true)).addUserOption(o=>o.setName("user").setDescription("منشن اختياري")).addIntegerOption(o=>o.setName("count").setDescription("عدد المرات من 1 لـ 20").setMinValue(1).setMaxValue(20)),
+  new SlashCommandBuilder().setName("reply").setDescription("الرد على رسالة بالـ ID (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.Administrator).addStringOption(o=>o.setName("message_id").setDescription("ID الرسالة").setRequired(true)).addStringOption(o=>o.setName("message").setDescription("نص الرد").setRequired(true)),
   new SlashCommandBuilder().setName("ban").setDescription("حظر عضو").setDefaultMemberPermissions(PermissionFlagsBits.BanMembers).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)).addStringOption(o=>o.setName("reason").setDescription("السبب")),
   new SlashCommandBuilder().setName("kick").setDescription("طرد عضو").setDefaultMemberPermissions(PermissionFlagsBits.KickMembers).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)).addStringOption(o=>o.setName("reason").setDescription("السبب")),
   new SlashCommandBuilder().setName("timeout").setDescription("تايم أوت لعضو").setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)).addIntegerOption(o=>o.setName("minutes").setDescription("الدقايق").setRequired(true).setMinValue(1).setMaxValue(40320)).addStringOption(o=>o.setName("reason").setDescription("السبب")),
   new SlashCommandBuilder().setName("warn").setDescription("تحذير عضو").setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)).addStringOption(o=>o.setName("reason").setDescription("السبب").setRequired(true)),
   new SlashCommandBuilder().setName("warnings").setDescription("عرض تحذيرات عضو").setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)),
   new SlashCommandBuilder().setName("clear").setDescription("مسح من 1 لـ 100 رسالة").setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages).addIntegerOption(o=>o.setName("amount").setDescription("العدد").setRequired(true).setMinValue(1).setMaxValue(100)),
-  new SlashCommandBuilder().setName("ticket-panel").setDescription("نشر لوحة التكتات").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName("ticket-panel").setDescription("نشر لوحة التكتات (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
   new SlashCommandBuilder().setName("lock").setDescription("قفل الروم الحالي عن الكتابة للكل").setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
   new SlashCommandBuilder().setName("unlock").setDescription("فتح الروم الحالي للكتابة").setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
   new SlashCommandBuilder().setName("slowmode").setDescription("تحديد وقت الانتظار بين الرسايل بالثواني (0 للإلغاء)").setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels).addIntegerOption(o=>o.setName("seconds").setDescription("الثواني من 0 لـ 21600").setRequired(true).setMinValue(0).setMaxValue(21600)),
@@ -94,8 +100,9 @@ const commands = [
   new SlashCommandBuilder().setName("pay").setDescription("ادّي فلوس لعضو").addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)).addIntegerOption(o=>o.setName("amount").setDescription("المبلغ").setRequired(true).setMinValue(1).setMaxValue(1000000)),
   new SlashCommandBuilder().setName("rank").setDescription("عرض المستوى والـ XP").addUserOption(o=>o.setName("user").setDescription("العضو")),
   new SlashCommandBuilder().setName("leaderboard").setDescription("أعلى 10 أعضاء في الـ XP"),
+  new SlashCommandBuilder().setName("staff-role").setDescription("تحديد رتبة الستاف (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.Administrator).addRoleOption(o=>o.setName("role").setDescription("رتبة الستاف").setRequired(true)),
   new SlashCommandBuilder().setName("points").setDescription("عرض نقاط الستاف").addUserOption(o=>o.setName("user").setDescription("عضو الستاف")),
-  new SlashCommandBuilder().setName("addpoints").setDescription("إضافة نقاط ستاف").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).addUserOption(o=>o.setName("user").setDescription("عضو الستاف").setRequired(true)).addIntegerOption(o=>o.setName("amount").setDescription("النقاط").setRequired(true).setMinValue(1).setMaxValue(1000))
+  new SlashCommandBuilder().setName("addpoints").setDescription("إضافة نقاط ستاف (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.Administrator).addUserOption(o=>o.setName("user").setDescription("عضو الستاف").setRequired(true)).addIntegerOption(o=>o.setName("amount").setDescription("النقاط").setRequired(true).setMinValue(1).setMaxValue(1000))
 ].map(x=>x.toJSON());
 
 async function registerCommands() {
@@ -227,6 +234,7 @@ async function postTicketPanel(channel) {
 
 async function createTicket(interaction) {
   const guild = interaction.guild;
+  const STAFF_ROLE_ID = staffRoleFor(guild?.id);
   if (!guild) return interaction.reply({content:"التكتات بتتفتح جوه السيرفر بس.",flags:MessageFlags.Ephemeral});
   const old = guild.channels.cache.find(c=>parseTicketTopic(c.topic).owner === interaction.user.id);
   if (old) return interaction.reply({content:"عندك تكت مفتوح بالفعل: " + old,flags:MessageFlags.Ephemeral});
@@ -257,12 +265,21 @@ async function slash(interaction) {
   const name = interaction.commandName;
   const guild = interaction.guild;
   if (name==="ping") return interaction.editReply({content:"🏓 البنج: " + client.ws.ping + "ms",flags:MessageFlags.Ephemeral});
-  if (name==="help") return interaction.editReply({content:"🛠️ **الأوامر**\n**عامة:** /ping /help /userinfo /avatar /serverinfo /poll\n**إعلانات:** /announce\n**المودريشن:** /ban /kick /timeout /warn /warnings /clear\n**الرومات:** /lock /unlock /slowmode\n**الرولات:** /role-add /role-remove\n**التكتات:** /ticket-panel /ticket-add (+ زر استلام وقفل)\n**الاقتصاد:** /balance /daily /work /pay\n**الليفل:** /rank /leaderboard (الـ XP بيزيد مع الكتابة)\n**الستاف:** /points /addpoints\n**الأونر:** /say /reply\n\nالأوتومود شغال لوحده (كلمات ممنوعة وروابط تصيد).",flags:MessageFlags.Ephemeral});
+  if (name==="help") return interaction.editReply({content:"🛠️ **الأوامر**\n**عامة:** /ping /help /userinfo /avatar /serverinfo /poll\n**إعلانات:** /announce\n**المودريشن:** /ban /kick /timeout /warn /warnings /clear\n**الرومات:** /lock /unlock /slowmode\n**الرولات:** /role-add /role-remove\n**التكتات:** /ticket-panel /ticket-add (+ زر استلام وقفل)\n**الاقتصاد:** /balance /daily /work /pay\n**الليفل:** /rank /leaderboard (الـ XP بيزيد مع الكتابة)\n**الستاف:** /points /addpoints\n**الأدمن:** /say /reply /staff-role /ticket-panel /addpoints\n\nالأوتومود شغال لوحده (كلمات ممنوعة وروابط تصيد).",flags:MessageFlags.Ephemeral});
   if (name==="announce") {
     const embed=new EmbedBuilder().setColor(0xFEE75C).setTitle(clean(interaction.options.getString("title",true)).slice(0,256)).setDescription(clean(interaction.options.getString("message",true))).setFooter({text:"Announced by "+interaction.user.tag}).setTimestamp();
     await interaction.channel.send({embeds:[embed]});
     await modLog(guild,"نشر إعلان",[["الروم",interaction.channel.name],["بواسطة",interaction.user.tag],["العنوان",interaction.options.getString("title",true)]]);
     return interaction.editReply({content:"تم نشر الإعلان ✅",flags:MessageFlags.Ephemeral});
+  }
+  if (name==="staff-role") {
+    if (!(await canControl(guild, interaction.user.id))) return interaction.editReply({content:"الأمر ده للأدمن بس.",flags:MessageFlags.Ephemeral});
+    if (!db) return interaction.editReply({content:NO_DB,flags:MessageFlags.Ephemeral});
+    const role=interaction.options.getRole("role",true);
+    await db.query("INSERT INTO guild_settings(guild_id,staff_role_id) VALUES($1,$2) ON CONFLICT(guild_id) DO UPDATE SET staff_role_id=EXCLUDED.staff_role_id",[guild.id,role.id]);
+    staffRoles.set(guild.id, role.id);
+    await modLog(guild,"تحديد رتبة الستاف",[["الرتبة",role.name],["بواسطة",interaction.user.tag]]);
+    return interaction.editReply({content:"تم تحديد رتبة الستاف: "+role.toString()+" ✅",flags:MessageFlags.Ephemeral});
   }
   if (name==="lock" || name==="unlock") {
     const everyone=guild.roles.everyone.id;
