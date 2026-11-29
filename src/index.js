@@ -29,7 +29,20 @@ const ownerOnly = id => id === OWNER_ID;
 const clean = value => String(value || "").slice(0, 1900);
 const field = value => String(value || "-").slice(0, 1000);
 const unix = date => `<t:${Math.floor(date.getTime() / 1000)}:D>`;
-const NO_DB = "Configure DATABASE_URL (PostgreSQL) to enable this feature.";
+const NO_DB = "فعّل DATABASE_URL (PostgreSQL) عشان الميزة دي تشتغل.";
+const DEFAULT_ALIASES = { t: "timeout", w: "warn", ws: "warnings", b: "ban", k: "kick", c: "clear", s: "say", r: "reply", ui: "userinfo" };
+const ALIASES = (() => {
+  if (!process.env.PREFIX_ALIASES) return DEFAULT_ALIASES;
+  try { return JSON.parse(process.env.PREFIX_ALIASES); }
+  catch { console.error("PREFIX_ALIASES is not valid JSON, using defaults."); return DEFAULT_ALIASES; }
+})();
+const ACTION_AR = { ban: "حظر", kick: "طرد", timeout: "تايم أوت" };
+const ACTION_EMOJI = { ban: "🔨", kick: "👢", timeout: "⏳" };
+
+function actionNotice(action, target, reason, minutes) {
+  const duration = action === "timeout" ? ` لمدة ${minutes} دقيقة` : "";
+  return `${ACTION_EMOJI[action]} تم عمل ${ACTION_AR[action]} على ${target.user.tag}${duration}.\nالسبب: ${reason}`;
+}
 
 async function setupDb() {
   if (!db) return;
@@ -74,17 +87,17 @@ async function modLog(guild, title, fields) {
 }
 
 function moderationError(action, actor, target, me) {
-  if (!target) return "Member not found.";
+  if (!target) return "العضو ده مش موجود في السيرفر.";
   const guild = target.guild;
-  if (target.id === actor.id || target.id === me.id) return "Invalid target.";
-  if (target.id === guild.ownerId) return "You can't act on the server owner.";
-  if (actor.id !== guild.ownerId && target.roles.highest.position >= actor.roles.highest.position) return "Your highest role must be above the target's.";
+  if (target.id === actor.id || target.id === me.id) return "مينفعش تعمل كده على الهدف ده.";
+  if (target.id === guild.ownerId) return "مينفعش تعمل إجراء على أونر السيرفر.";
+  if (actor.id !== guild.ownerId && target.roles.highest.position >= actor.roles.highest.position) return "لازم رولك يكون أعلى من رول العضو.";
   const allowed = action === "ban" ? target.bannable : action === "kick" ? target.kickable : target.moderatable;
-  if (!allowed) return "I can't do that. Check my permissions and role position.";
+  if (!allowed) return "مش قادر أعمل الإجراء ده. اتأكد من صلاحيات البوت وترتيب رولاته.";
   return null;
 }
 
-async function moderate(action, actor, target, reason, minutes) {
+async function moderate(action, actor, target, reason, minutes, channel) {
   const error = moderationError(action, actor, target, target?.guild?.members.me);
   if (error) return error;
   const auditReason = reason.slice(0, 480);
@@ -94,6 +107,7 @@ async function moderate(action, actor, target, reason, minutes) {
   const fields = [["Action",action],["Target",target.user.tag],["Moderator",actor.user.tag],["Reason",reason]];
   if (action === "timeout") fields.push(["Duration",minutes+" min"]);
   await modLog(target.guild, "Moderation", fields);
+  if (channel) await channel.send({content:actionNotice(action,target,reason,minutes),allowedMentions:{parse:[]}}).catch(console.error);
   return null;
 }
 
@@ -119,6 +133,24 @@ async function applyStrikes(guild, user, total) {
   await member.timeout(STRIKE_TIMEOUT_MINUTES * 60000, reason);
   await modLog(guild,"Automatic strike timeout",[["Target",user.tag],["Warnings",total],["Duration",STRIKE_TIMEOUT_MINUTES+" min"]]);
   return STRIKE_TIMEOUT_MINUTES;
+}
+
+async function warnMember(channel, guild, user, moderator, reason) {
+  await db.query("INSERT INTO warnings(guild_id,user_id,moderator_id,reason) VALUES($1,$2,$3,$4)",[guild.id,user.id,moderator.id,reason]);
+  const r=await db.query("SELECT COUNT(*)::int AS total FROM warnings WHERE guild_id=$1 AND user_id=$2",[guild.id,user.id]);
+  const total=r.rows[0].total;
+  await modLog(guild,"Warning",[["Target",user.tag],["Moderator",moderator.tag],["Reason",reason],["Total",total]]);
+  const strike=await applyStrikes(guild,user,total);
+  const notice=`⚠️ تحذير لـ ${user.tag} (الإجمالي: ${total}).\nالسبب: ${reason}`+(strike?`\n⏳ تم عمل تايم أوت تلقائي لمدة ${strike} دقيقة بسبب الوصول للحد.`:"");
+  if (channel) await channel.send({content:notice,allowedMentions:{parse:[]}}).catch(console.error);
+  return "تم تسجيل التحذير لـ "+user.tag+". الإجمالي: "+total+"."+(strike?" وتم عمل تايم أوت تلقائي.":"");
+}
+
+async function listWarnings(guild, user) {
+  const r=await db.query("SELECT id,reason,created_at FROM warnings WHERE guild_id=$1 AND user_id=$2 ORDER BY id DESC LIMIT 10",[guild.id,user.id]);
+  if(!r.rows.length) return user.tag+" مالوش أي تحذيرات.";
+  const lines=r.rows.map(w=>"#"+w.id+" · "+unix(w.created_at)+" · "+w.reason);
+  return clean(user.tag+" — آخر "+r.rows.length+" تحذيرات:\n"+lines.join("\n"));
 }
 
 async function postTicketPanel(channel) {
@@ -199,32 +231,25 @@ async function slash(interaction) {
     const actor=await guild.members.fetch(interaction.user.id);
     const reason=clean(interaction.options.getString("reason")||"Action by "+interaction.user.tag);
     const minutes=name==="timeout"?interaction.options.getInteger("minutes",true):0;
-    const error=await moderate(name,actor,target,reason,minutes);
-    return interaction.editReply({content:error||name+" completed for "+user.tag,flags:MessageFlags.Ephemeral});
+    const error=await moderate(name,actor,target,reason,minutes,interaction.channel);
+    return interaction.editReply({content:error||"تم تنفيذ "+ACTION_AR[name]+" على "+user.tag+" ✅",flags:MessageFlags.Ephemeral});
   }
   if(name==="warn") {
     if(!db) return interaction.editReply({content:NO_DB,flags:MessageFlags.Ephemeral});
     const user=interaction.options.getUser("user",true), reason=clean(interaction.options.getString("reason",true));
-    if(user.id===interaction.user.id || user.bot) return interaction.editReply({content:"Invalid target.",flags:MessageFlags.Ephemeral});
-    await db.query("INSERT INTO warnings(guild_id,user_id,moderator_id,reason) VALUES($1,$2,$3,$4)",[guild.id,user.id,interaction.user.id,reason]);
-    const r=await db.query("SELECT COUNT(*)::int AS total FROM warnings WHERE guild_id=$1 AND user_id=$2",[guild.id,user.id]);
-    const total=r.rows[0].total;
-    await modLog(guild,"Warning",[["Target",user.tag],["Moderator",interaction.user.tag],["Reason",reason],["Total",total]]);
-    const strike=await applyStrikes(guild,user,total);
-    return interaction.editReply({content:"Warned "+user.tag+". Total warnings: "+total+"."+(strike?" They were timed out for "+strike+" min automatically.":""),flags:MessageFlags.Ephemeral});
+    if(user.id===interaction.user.id || user.bot) return interaction.editReply({content:"مينفعش تحذر الهدف ده.",flags:MessageFlags.Ephemeral});
+    const result=await warnMember(interaction.channel,guild,user,interaction.user,reason);
+    return interaction.editReply({content:result,flags:MessageFlags.Ephemeral});
   }
   if(name==="warnings") {
     if(!db) return interaction.editReply({content:NO_DB,flags:MessageFlags.Ephemeral});
     const user=interaction.options.getUser("user",true);
-    const r=await db.query("SELECT id,reason,created_at FROM warnings WHERE guild_id=$1 AND user_id=$2 ORDER BY id DESC LIMIT 10",[guild.id,user.id]);
-    if(!r.rows.length) return interaction.editReply({content:user.tag+" has no warnings.",flags:MessageFlags.Ephemeral});
-    const lines=r.rows.map(w=>"#"+w.id+" · "+unix(w.created_at)+" · "+w.reason);
-    return interaction.editReply({content:clean(user.tag+" — last "+r.rows.length+" warnings:\n"+lines.join("\n")),flags:MessageFlags.Ephemeral});
+    return interaction.editReply({content:await listWarnings(guild,user),flags:MessageFlags.Ephemeral});
   }
   if(name==="clear") {
     const deleted=await interaction.channel.bulkDelete(interaction.options.getInteger("amount",true),true);
     await modLog(guild,"Messages cleared",[["Channel",interaction.channel.name],["Moderator",interaction.user.tag],["Deleted",deleted.size]]);
-    return interaction.editReply({content:"Deleted "+deleted.size+" messages. Messages older than 14 days are skipped.",flags:MessageFlags.Ephemeral});
+    return interaction.editReply({content:"تم مسح "+deleted.size+" رسالة. الرسايل الأقدم من 14 يوم بتتجاهل.",flags:MessageFlags.Ephemeral});
   }
   if(name==="ticket-panel") {
     await postTicketPanel(interaction.channel);
@@ -245,46 +270,68 @@ async function slash(interaction) {
   }
 }
 
+function prefixHelp() {
+  const shortcuts = Object.entries(ALIASES).map(([short, full]) => `${PREFIX}${short} = ${full}`).join("، ");
+  return `الأوامر: ${PREFIX}ping، ${PREFIX}help، ${PREFIX}say، ${PREFIX}reply، ${PREFIX}ban، ${PREFIX}kick، ${PREFIX}timeout @عضو [دقايق] [سبب]، ${PREFIX}warn @عضو [سبب]، ${PREFIX}warnings @عضو، ${PREFIX}clear\nالاختصارات: ${shortcuts}`;
+}
+
 async function prefix(message) {
   if(message.author.bot || !message.guild || !message.content.startsWith(PREFIX)) return;
-  const args=message.content.slice(PREFIX.length).trim().split(/\s+/), name=(args.shift()||"").toLowerCase(), member=message.member;
+  const args=message.content.slice(PREFIX.length).trim().split(/\s+/), typed=(args.shift()||"").toLowerCase(), member=message.member;
+  const name=ALIASES[typed]||typed;
   const guild=message.guild;
-  if(name==="ping") return message.reply("Pong! "+client.ws.ping+"ms");
-  if(name==="help") return message.reply("Commands: ping, help, say (owner), reply (owner), ban, kick, timeout @user [minutes] [reason], clear.");
+  if(name==="ping") return message.reply("🏓 البنج: "+client.ws.ping+"ms");
+  if(name==="help") return message.reply(prefixHelp());
   if(name==="say") {
-    if(!ownerOnly(message.author.id)) return message.reply("You are not allowed to use this command.");
-    const text=message.content.slice(PREFIX.length+3).trim();
-    if(!text) return message.reply("Usage: !say message");
+    if(!ownerOnly(message.author.id)) return message.reply("ملكش صلاحية تستخدم الأمر ده.");
+    const text=args.join(" ").trim();
+    if(!text) return message.reply("الاستخدام: "+PREFIX+"say الرسالة");
     return message.channel.send({content:clean(text),allowedMentions:{parse:[]}});
   }
   if(name==="reply") {
-    if(!ownerOnly(message.author.id)) return message.reply("You are not allowed to use this command.");
+    if(!ownerOnly(message.author.id)) return message.reply("ملكش صلاحية تستخدم الأمر ده.");
     const id=args.shift(), text=args.join(" ");
-    if(!id || !/^\d{17,20}$/.test(id) || !text) return message.reply("Usage: !reply MESSAGE_ID text");
+    if(!id || !/^\d{17,20}$/.test(id) || !text) return message.reply("الاستخدام: "+PREFIX+"reply ID_الرسالة النص");
     const target=await message.channel.messages.fetch(id).catch(()=>null);
-    if(!target) return message.reply("Message not found in this channel.");
+    if(!target) return message.reply("الرسالة مش موجودة في الروم ده.");
     return target.reply({content:clean(text),allowedMentions:{repliedUser:false}});
   }
-  if(name==="clear" && member.permissions.has(PermissionFlagsBits.ManageMessages)) {
-    const n=Number(args[0]); if(!Number.isInteger(n)||n<1||n>100) return message.reply("Usage: !clear 1-100");
+  if(name==="clear") {
+    if(!member.permissions.has(PermissionFlagsBits.ManageMessages)) return message.reply("ملكش صلاحية تمسح الرسايل.");
+    const n=Number(args[0]); if(!Number.isInteger(n)||n<1||n>100) return message.reply("الاستخدام: "+PREFIX+"clear 1-100");
     const result=await message.channel.bulkDelete(n,true);
     await modLog(guild,"Messages cleared",[["Channel",message.channel.name],["Moderator",message.author.tag],["Deleted",result.size]]);
-    return message.reply("Deleted "+result.size+" messages.");
+    return message.reply("تم مسح "+result.size+" رسالة.");
   }
   if(["ban","kick","timeout"].includes(name)) {
     const permission=name==="ban"?PermissionFlagsBits.BanMembers:name==="kick"?PermissionFlagsBits.KickMembers:PermissionFlagsBits.ModerateMembers;
-    if(!member.permissions.has(permission)) return message.reply("You do not have permission.");
-    const user=message.mentions.users.first(); if(!user) return message.reply("Mention a member.");
+    if(!member.permissions.has(permission)) return message.reply("ملكش صلاحية تعمل كده.");
+    const user=message.mentions.users.first(); if(!user) return message.reply("منشن العضو الأول.");
     const target=await guild.members.fetch(user.id).catch(()=>null);
     let minutes=0, reasonArgs=args.slice(1);
     if(name==="timeout") {
       minutes=Number(args[1]);
-      if(!Number.isInteger(minutes)||minutes<1||minutes>40320) return message.reply("Usage: !timeout @user MINUTES [reason] (1-40320)");
+      if(!Number.isInteger(minutes)||minutes<1||minutes>40320) return message.reply("الاستخدام: "+PREFIX+"timeout @عضو الدقايق [سبب] (من 1 لـ 40320)");
       reasonArgs=args.slice(2);
     }
-    const reason=clean(reasonArgs.join(" ")||"Action by "+message.author.tag);
-    const error=await moderate(name,member,target,reason,minutes);
-    return message.reply(error||name+" completed for "+user.tag+".");
+    const reason=clean(reasonArgs.join(" ")||"عملها "+message.author.tag);
+    const error=await moderate(name,member,target,reason,minutes,message.channel);
+    return error?message.reply(error):undefined;
+  }
+  if(name==="warn") {
+    if(!member.permissions.has(PermissionFlagsBits.ModerateMembers)) return message.reply("ملكش صلاحية تحذر.");
+    if(!db) return message.reply(NO_DB);
+    const user=message.mentions.users.first(); if(!user) return message.reply("منشن العضو الأول.");
+    const reason=clean(args.slice(1).join(" "));
+    if(!reason) return message.reply("الاستخدام: "+PREFIX+"warn @عضو السبب");
+    if(user.id===message.author.id || user.bot) return message.reply("مينفعش تحذر الهدف ده.");
+    return message.reply(await warnMember(message.channel,guild,user,message.author,reason));
+  }
+  if(name==="warnings") {
+    if(!member.permissions.has(PermissionFlagsBits.ModerateMembers)) return message.reply("ملكش صلاحية تشوف التحذيرات.");
+    if(!db) return message.reply(NO_DB);
+    const user=message.mentions.users.first(); if(!user) return message.reply("منشن العضو الأول.");
+    return message.reply(await listWarnings(guild,user));
   }
 }
 
