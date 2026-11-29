@@ -66,6 +66,8 @@ async function setupDb() {
   await db.query("CREATE INDEX IF NOT EXISTS warnings_guild_user_idx ON warnings(guild_id,user_id)");
   await db.query("CREATE TABLE IF NOT EXISTS reaction_roles (guild_id TEXT NOT NULL, message_id TEXT NOT NULL, emoji TEXT NOT NULL, role_id TEXT NOT NULL, PRIMARY KEY(message_id,emoji))");
   await db.query("CREATE TABLE IF NOT EXISTS user_notes (id BIGSERIAL PRIMARY KEY, guild_id TEXT NOT NULL, user_id TEXT NOT NULL, author_id TEXT NOT NULL, note TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())");
+  await db.query("CREATE TABLE IF NOT EXISTS giveaways (message_id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, channel_id TEXT NOT NULL, host_id TEXT NOT NULL, prize TEXT NOT NULL, winners INT NOT NULL, ends_at BIGINT NOT NULL, ended BOOLEAN NOT NULL DEFAULT FALSE)");
+  await db.query("CREATE TABLE IF NOT EXISTS giveaway_entries (message_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY(message_id,user_id))");
   await db.query("CREATE TABLE IF NOT EXISTS birthdays (guild_id TEXT NOT NULL, user_id TEXT NOT NULL, day INT NOT NULL, month INT NOT NULL, last_announced_year INT, PRIMARY KEY(guild_id,user_id))");
   await db.query("CREATE TABLE IF NOT EXISTS shop_items (id BIGSERIAL PRIMARY KEY, guild_id TEXT NOT NULL, name TEXT NOT NULL, price BIGINT NOT NULL CHECK(price>0), UNIQUE(guild_id,name))");
   await db.query("CREATE TABLE IF NOT EXISTS user_items (guild_id TEXT NOT NULL, user_id TEXT NOT NULL, item TEXT NOT NULL, qty INT NOT NULL DEFAULT 0, PRIMARY KEY(guild_id,user_id,item))");
@@ -122,7 +124,9 @@ const commands = [
   new SlashCommandBuilder().setName("coinflip").setDescription("ارمي عملة واراهن بفلوسك").addIntegerOption(o=>o.setName("amount").setDescription("المبلغ").setRequired(true).setMinValue(1).setMaxValue(100000)).addStringOption(o=>o.setName("side").setDescription("الوش أو الكتابة").setRequired(true).addChoices({name:"وش",value:"heads"},{name:"كتابة",value:"tails"})),
   new SlashCommandBuilder().setName("slots").setDescription("العب سلوتس وراهن بفلوسك").addIntegerOption(o=>o.setName("amount").setDescription("المبلغ").setRequired(true).setMinValue(1).setMaxValue(100000)),
   new SlashCommandBuilder().setName("event").setDescription("إنشاء حدث وتسجيل حضور (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).addStringOption(o=>o.setName("title").setDescription("اسم الحدث").setRequired(true)).addIntegerOption(o=>o.setName("minutes").setDescription("يبدأ بعد كام دقيقة").setRequired(true).setMinValue(1).setMaxValue(10080)),
-  new SlashCommandBuilder().setName("giveaway").setDescription("بدء جيف أواي (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).addStringOption(o=>o.setName("prize").setDescription("الجايزة").setRequired(true)).addIntegerOption(o=>o.setName("minutes").setDescription("المدة بالدقايق").setRequired(true).setMinValue(1).setMaxValue(10080)).addIntegerOption(o=>o.setName("winners").setDescription("عدد الفائزين من 1 لـ 20").setMinValue(1).setMaxValue(20)),
+  new SlashCommandBuilder().setName("giveaway").setDescription("بدء جيف أواي (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).addStringOption(o=>o.setName("prize").setDescription("الجايزة").setRequired(true)).addStringOption(o=>o.setName("duration").setDescription("المدة مثل 30m أو 2h أو 1d").setRequired(true)).addIntegerOption(o=>o.setName("winners").setDescription("عدد الفائزين من 1 لـ 10").setMinValue(1).setMaxValue(10)),
+  new SlashCommandBuilder().setName("giveaway-end").setDescription("إنهاء جيف أواي فوراً (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).addStringOption(o=>o.setName("message_id").setDescription("ID رسالة الجيف أواي").setRequired(true)),
+  new SlashCommandBuilder().setName("giveaway-reroll").setDescription("إعادة سحب الفائزين (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).addStringOption(o=>o.setName("message_id").setDescription("ID رسالة الجيف أواي").setRequired(true)),
   new SlashCommandBuilder().setName("staff-role").setDescription("تحديد رتبة الستاف (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.Administrator).addRoleOption(o=>o.setName("role").setDescription("رتبة الستاف").setRequired(true)),
   new SlashCommandBuilder().setName("points").setDescription("عرض نقاط الستاف").addUserOption(o=>o.setName("user").setDescription("عضو الستاف")),
   new SlashCommandBuilder().setName("addpoints").setDescription("إضافة نقاط ستاف (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.Administrator).addUserOption(o=>o.setName("user").setDescription("عضو الستاف").setRequired(true)).addIntegerOption(o=>o.setName("amount").setDescription("النقاط").setRequired(true).setMinValue(1).setMaxValue(1000))
@@ -216,9 +220,9 @@ const levelFor = xp => Math.floor(Math.sqrt(Number(xp) / 100));
 const levelStartXp = lvl => lvl * lvl * 100;
 const fmtCoins = n => Number(n).toLocaleString("en-US") + " 🪙";
 const xpCooldowns = new Map();
-const giveaways = new Map();
+const giveawayTimers = new Map();
 const events = new Map();
-const EPHEMERAL_COMMANDS = new Set(["event","massban","shop-add","cases","birthday-check","reaction-role","note","notes","stats-channel","giveaway","say","reply","ban","kick","timeout","warn","warnings","clear","ticket-add","ticket-panel","addpoints","announce","lock","unlock","slowmode","role-add","role-remove","staff-role","poll"]);
+const EPHEMERAL_COMMANDS = new Set(["giveaway-end","giveaway-reroll","giveaway","event","massban","shop-add","cases","birthday-check","reaction-role","note","notes","stats-channel","giveaway","say","reply","ban","kick","timeout","warn","warnings","clear","ticket-add","ticket-panel","addpoints","announce","lock","unlock","slowmode","role-add","role-remove","staff-role","poll"]);
 
 function formatWait(ms) {
   const minutes = Math.ceil(ms / 60000);
@@ -304,20 +308,34 @@ async function sendTranscript(guild, channel, closedBy) {
   await logChannel.send({content:"📄 ترانسكريبت التكت **"+channel.name+"** — اتقفل بواسطة "+closedBy.tag,files:[file],allowedMentions:{parse:[]}}).catch(console.error);
 }
 
-async function endGiveaway(messageId) {
-  const g=giveaways.get(messageId);
-  if(!g) return;
-  giveaways.delete(messageId);
-  const channel=client.channels.cache.get(g.channelId) || await client.channels.fetch(g.channelId).catch(()=>null);
-  if(!channel?.isTextBased()) return;
-  const entrants=[...g.participants];
-  if(!entrants.length) return channel.send("🎉 الجيف أواي **"+g.prize+"** خلص ومفيش مشاركين.");
-  const picked=[];
-  while(picked.length<Math.min(g.winners,entrants.length)) {
-    const id=entrants[Math.floor(Math.random()*entrants.length)];
-    if(!picked.includes(id)) picked.push(id);
+function parseDurationMs(text) {
+  const m=String(text||"").trim().toLowerCase().match(/^(\d+)([smhd])$/);
+  if (!m) return null;
+  const ms=Number(m[1])*{s:1000,m:60000,h:3600000,d:86400000}[m[2]];
+  if (ms<10000 || ms>30*86400000) return null;
+  return ms;
+}
+
+async function finishGiveaway(messageId, reroll=false) {
+  if (!db) return [];
+  const g=(await db.query("SELECT * FROM giveaways WHERE message_id=$1",[messageId])).rows[0];
+  if (!g) return [];
+  giveawayTimers.delete(messageId);
+  if (!reroll) await db.query("UPDATE giveaways SET ended=TRUE WHERE message_id=$1",[messageId]);
+  const entries=(await db.query("SELECT user_id FROM giveaway_entries WHERE message_id=$1",[messageId])).rows.map(r=>r.user_id);
+  const pool=[...entries], picked=[];
+  while (picked.length<Math.min(Number(g.winners),pool.length)) picked.push(pool.splice(Math.floor(Math.random()*pool.length),1)[0]);
+  const channel=client.channels.cache.get(g.channel_id)||await client.channels.fetch(g.channel_id).catch(()=>null);
+  if (channel?.isTextBased()) {
+    const text=picked.length ? "🎉 مبروك "+picked.map(id=>"<@"+id+">").join(" ")+"! ربحتوا **"+g.prize+"**" : "🎉 الجيف أواي **"+g.prize+"** خلص ومفيش مشاركين.";
+    await channel.send({content:(reroll?"🔄 إعادة السحب: ":"")+text,allowedMentions:{users:picked}}).catch(console.error);
   }
-  await channel.send({content:"🎉 مبروك "+picked.map(id=>"<@"+id+">").join(" ")+"! ربحتوا **"+g.prize+"**",allowedMentions:{users:picked}});
+  return picked;
+}
+
+function scheduleGiveaway(row) {
+  const delay=Math.max(0, Number(row.ends_at)-Date.now());
+  giveawayTimers.set(row.message_id, setTimeout(()=>finishGiveaway(row.message_id).catch(console.error), delay));
 }
 
 async function postTicketPanel(channel) {
@@ -359,7 +377,7 @@ async function slash(interaction) {
   const name = interaction.commandName;
   const guild = interaction.guild;
   if (name==="ping") return interaction.editReply({content:"🏓 البنج: " + client.ws.ping + "ms"});
-  if (name==="help") return interaction.editReply({content:"🛠️ **الأوامر**\n**عامة:** /ping /help /userinfo /avatar /serverinfo /poll\n**إعلانات:** /announce\n**المودريشن:** /ban /kick /timeout /warn /warnings /clear\n**الرومات:** /lock /unlock /slowmode\n**الرولات:** /role-add /role-remove\n**التكتات:** /ticket-panel /ticket-add (+ زر استلام وقفل)\n**الجيف أواي:** /giveaway (الدخول بالزر)\n**الألعاب:** /coinflip /slots\n**الأحداث:** /event (تسجيل الحضور بالزر)\n**الرولات بالتفاعل:** /reaction-role\n**الملاحظات:** /note /notes\n**الإحصائيات:** /stats-channel\n**الاقتصاد:** /balance /daily /work /pay /shop /buy /inventory\n**عيد الميلاد:** /birthday /birthday-check\n**المودريشن:** /massban /cases\n**الليفل:** /rank /leaderboard (الـ XP بيزيد مع الكتابة)\n**الستاف:** /points /addpoints\n**الأدمن:** /say /reply /staff-role /ticket-panel /addpoints\n\nالأوتومود شغال لوحده (كلمات ممنوعة وروابط تصيد)."});
+  if (name==="help") return interaction.editReply({content:"🛠️ **الأوامر**\n**عامة:** /ping /help /userinfo /avatar /serverinfo /poll\n**إعلانات:** /announce\n**المودريشن:** /ban /kick /timeout /warn /warnings /clear\n**الرومات:** /lock /unlock /slowmode\n**الرولات:** /role-add /role-remove\n**التكتات:** /ticket-panel /ticket-add (+ زر استلام وقفل)\n**الجيف أواي:** /giveaway (مدة مثل 30m أو 2h) /giveaway-end /giveaway-reroll\n**الألعاب:** /coinflip /slots\n**الأحداث:** /event (تسجيل الحضور بالزر)\n**الرولات بالتفاعل:** /reaction-role\n**الملاحظات:** /note /notes\n**الإحصائيات:** /stats-channel\n**الاقتصاد:** /balance /daily /work /pay /shop /buy /inventory\n**عيد الميلاد:** /birthday /birthday-check\n**المودريشن:** /massban /cases\n**الليفل:** /rank /leaderboard (الـ XP بيزيد مع الكتابة)\n**الستاف:** /points /addpoints\n**الأدمن:** /say /reply /staff-role /ticket-panel /addpoints\n\nالأوتومود شغال لوحده (كلمات ممنوعة وروابط تصيد)."});
   if (name==="announce") {
     const embed=new EmbedBuilder().setColor(0xFEE75C).setTitle(clean(interaction.options.getString("title",true)).slice(0,256)).setDescription(clean(interaction.options.getString("message",true))).setFooter({text:"Announced by "+interaction.user.tag}).setTimestamp();
     await interaction.channel.send({embeds:[embed]});
@@ -508,19 +526,43 @@ async function slash(interaction) {
     return interaction.editReply({content:"تم إنشاء الحدث ✅",});
   }
   if (name==="giveaway") {
-    const prize=clean(interaction.options.getString("prize",true)).slice(0,256);
-    const minutes=interaction.options.getInteger("minutes",true);
+    if (!db) return interaction.editReply({content:NO_DB,flags:MessageFlags.Ephemeral});
+    const prize=clean(interaction.options.getString("prize",true)).trim().slice(0,256);
+    const ms=parseDurationMs(interaction.options.getString("duration",true));
+    if (!ms) return interaction.editReply({content:"المدة غلط. استخدم مثل 30s أو 10m أو 2h أو 1d (من 10 ثواني لـ 30 يوم).",flags:MessageFlags.Ephemeral});
     const winners=interaction.options.getInteger("winners")||1;
-    const endsAt=Date.now()+minutes*60000;
+    const endsAt=Date.now()+ms;
     const embed=new EmbedBuilder().setColor(0xEB459E).setTitle("🎉 جيف أواي: "+prize)
-      .setDescription("اضغط الزر عشان تدخل السحب.\n**عدد الفائزين:** "+winners+"\n**ينتهي:** <t:"+Math.floor(endsAt/1000)+":R>")
-      .setFooter({text:"اتعمل بواسطة "+interaction.user.tag});
-    const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("giveaway:join").setLabel("دخول 🎉").setStyle(ButtonStyle.Success));
+      .setDescription("اضغط الزر عشان تدخل السحب.")
+      .addFields(
+        {name:"👤 المضيف",value:interaction.user.toString(),inline:true},
+        {name:"🏆 الفائزين",value:String(winners),inline:true},
+        {name:"⏰ ينتهي",value:"<t:"+Math.floor(endsAt/1000)+":R>",inline:true}
+      );
+    const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("giveaway:join").setLabel("دخول 🎉").setStyle(ButtonStyle.Primary));
     const message=await interaction.channel.send({embeds:[embed],components:[row]});
-    const timer=setTimeout(()=>endGiveaway(message.id).catch(console.error),minutes*60000);
-    giveaways.set(message.id,{prize,winners,participants:new Set(),endsAt,channelId:interaction.channel.id,timer});
-    await modLog(guild,"جيف أواي جديد",[["الجايزة",prize],["المدة",minutes+" دقيقة"],["الفائزين",winners],["بواسطة",interaction.user.tag]]);
-    return interaction.editReply({content:"تم بدء الجيف أواي ✅",});
+    await db.query("INSERT INTO giveaways(message_id,guild_id,channel_id,host_id,prize,winners,ends_at) VALUES($1,$2,$3,$4,$5,$6,$7)",[message.id,guild.id,interaction.channel.id,interaction.user.id,prize,winners,endsAt]);
+    scheduleGiveaway({message_id:message.id,ends_at:endsAt});
+    await modLog(guild,"جيف أواي جديد",[["الجايزة",prize],["المدة",formatWait(ms)],["الفائزين",winners],["بواسطة",interaction.user.tag]]);
+    return interaction.editReply({content:"تم بدء الجيف أواي ✅"});
+  }
+  if (name==="giveaway-end") {
+    if (!db) return interaction.editReply({content:NO_DB,flags:MessageFlags.Ephemeral});
+    const messageId=interaction.options.getString("message_id",true);
+    const g=(await db.query("SELECT ended FROM giveaways WHERE message_id=$1 AND guild_id=$2",[messageId,guild.id])).rows[0];
+    if (!g) return interaction.editReply({content:"الجيف أواي ده مش موجود.",flags:MessageFlags.Ephemeral});
+    if (g.ended) return interaction.editReply({content:"الجيف أواي ده خلص قبل كده.",flags:MessageFlags.Ephemeral});
+    clearTimeout(giveawayTimers.get(messageId));
+    await finishGiveaway(messageId);
+    return interaction.editReply({content:"تم إنهاء الجيف أواي ✅",flags:MessageFlags.Ephemeral});
+  }
+  if (name==="giveaway-reroll") {
+    if (!db) return interaction.editReply({content:NO_DB,flags:MessageFlags.Ephemeral});
+    const messageId=interaction.options.getString("message_id",true);
+    const g=(await db.query("SELECT ended FROM giveaways WHERE message_id=$1 AND guild_id=$2",[messageId,guild.id])).rows[0];
+    if (!g || !g.ended) return interaction.editReply({content:"لازم الجيف أواي يكون خلص الأول.",flags:MessageFlags.Ephemeral});
+    await finishGiveaway(messageId,true);
+    return interaction.editReply({content:"تمت إعادة السحب ✅",flags:MessageFlags.Ephemeral});
   }
   if (name==="lock" || name==="unlock") {
     const everyone=guild.roles.everyone.id;
@@ -778,14 +820,14 @@ client.on(Events.InteractionCreate,async interaction=>{
       return interaction.reply({content:"تم تسجيل حضورك ✅ (العدد: "+ev.attendees.size+")",flags:MessageFlags.Ephemeral});
     }
     if(interaction.isButton() && interaction.customId==="giveaway:join") {
-      const g=giveaways.get(interaction.message.id);
-      if(!g) return interaction.reply({content:"الجيف أواي ده خلص.",flags:MessageFlags.Ephemeral});
-      if(g.participants.has(interaction.user.id)) {
-        g.participants.delete(interaction.user.id);
-        return interaction.reply({content:"خرجت من السحب.",flags:MessageFlags.Ephemeral});
-      }
-      g.participants.add(interaction.user.id);
-      return interaction.reply({content:"دخلت السحب 🎉 (المشاركين: "+g.participants.size+")",flags:MessageFlags.Ephemeral});
+      if(!db) return interaction.reply({content:NO_DB,flags:MessageFlags.Ephemeral});
+      const g=(await db.query("SELECT ended FROM giveaways WHERE message_id=$1",[interaction.message.id])).rows[0];
+      if(!g || g.ended) return interaction.reply({content:"الجيف أواي ده خلص.",flags:MessageFlags.Ephemeral});
+      const left=await db.query("DELETE FROM giveaway_entries WHERE message_id=$1 AND user_id=$2 RETURNING user_id",[interaction.message.id,interaction.user.id]);
+      if(left.rows.length) return interaction.reply({content:"خرجت من السحب.",flags:MessageFlags.Ephemeral});
+      await db.query("INSERT INTO giveaway_entries(message_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING",[interaction.message.id,interaction.user.id]);
+      const c=await db.query("SELECT COUNT(*)::int AS c FROM giveaway_entries WHERE message_id=$1",[interaction.message.id]);
+      return interaction.reply({content:"دخلت السحب 🎉 (المشاركين: "+c.rows[0].c+")",flags:MessageFlags.Ephemeral});
     }
     if(interaction.isButton() && interaction.customId==="ticket:claim") {
       const staff=await interaction.guild.members.fetch(interaction.user.id).catch(()=>null);
@@ -865,4 +907,11 @@ process.on("SIGINT",()=>shutdown("SIGINT"));
 
 setInterval(()=>refreshStats().catch(console.error), 10*60000);
 setInterval(()=>checkBirthdays().catch(console.error), 60*60000);
-(async()=>{ await setupDb(); await client.login(TOKEN); })().catch(error=>{console.error("Startup failed:",error);process.exit(1);});
+(async()=>{
+  await setupDb();
+  await client.login(TOKEN);
+  if (db) {
+    const active=await db.query("SELECT message_id,ends_at FROM giveaways WHERE ended=FALSE");
+    active.rows.forEach(scheduleGiveaway);
+  }
+})().catch(error=>{console.error("Startup failed:",error);process.exit(1);});
