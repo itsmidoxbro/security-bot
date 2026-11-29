@@ -25,7 +25,18 @@ const client = new Client({
 const db = DATABASE_URL ? new Pool({ connectionString: DATABASE_URL, ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: false } : undefined }) : null;
 if (db) db.on("error", error => console.error("Database pool error:", error));
 
+const STAFF_ROLE_ID = process.env.STAFF_ROLE_ID;
 const ownerOnly = id => id === OWNER_ID;
+function isStaff(member) {
+  if (!member) return false;
+  if (member.permissions.has(PermissionFlagsBits.ManageChannels)) return true;
+  return Boolean(STAFF_ROLE_ID && member.roles.cache.has(STAFF_ROLE_ID));
+}
+async function canControl(guild, userId) {
+  if (ownerOnly(userId)) return true;
+  const member = await guild.members.fetch(userId).catch(()=>null);
+  return Boolean(member?.permissions.has(PermissionFlagsBits.Administrator));
+}
 const clean = value => String(value || "").slice(0, 1900);
 const field = value => String(value || "-").slice(0, 1000);
 const unix = date => `<t:${Math.floor(date.getTime() / 1000)}:D>`;
@@ -226,7 +237,8 @@ async function createTicket(interaction) {
     permissionOverwrites:[
       {id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
       {id:interaction.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},
-      {id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.ReadMessageHistory]}
+      {id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.ReadMessageHistory]},
+      ...(STAFF_ROLE_ID && guild.roles.cache.has(STAFF_ROLE_ID) ? [{id:STAFF_ROLE_ID,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]}] : [])
     ]
   });
   if (db) await db.query("INSERT INTO tickets(guild_id,channel_id,user_id) VALUES($1,$2,$3) ON CONFLICT(channel_id) DO NOTHING",[guild.id,channel.id,interaction.user.id]);
@@ -234,7 +246,9 @@ async function createTicket(interaction) {
     new ButtonBuilder().setCustomId("ticket:claim").setLabel("Claim").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId("ticket:close").setLabel("Close Ticket").setStyle(ButtonStyle.Danger)
   );
-  await channel.send({content:interaction.user.toString() + " أهلاً بيك في الدعم. اكتب مشكلتك هنا.",components:[row]});
+  const staffMention = STAFF_ROLE_ID && guild.roles.cache.has(STAFF_ROLE_ID) ? "<@&"+STAFF_ROLE_ID+"> " : "";
+  await channel.send({content:staffMention + interaction.user.toString() + " أهلاً بيك في الدعم. اكتب مشكلتك هنا.",components:[row],allowedMentions:{users:[interaction.user.id],roles:STAFF_ROLE_ID?[STAFF_ROLE_ID]:[]}});
+  if (STAFF_ROLE_ID && guild.roles.cache.has(STAFF_ROLE_ID)) await modLog(guild, "تكت جديد — الستاف اتمنشن", [["المستخدم",interaction.user.tag],["الروم",channel.name]]);
   await modLog(guild, "فتح تكت", [["المستخدم",interaction.user.tag],["الروم",channel.name]]);
   return interaction.reply({content:"تم فتح التكت: " + channel,flags:MessageFlags.Ephemeral});
 }
@@ -358,14 +372,14 @@ async function slash(interaction) {
     return interaction.editReply({content:clean(lines.join("\n")),flags:MessageFlags.Ephemeral});
   }
   if (name==="say") {
-    if (!ownerOnly(interaction.user.id)) return interaction.editReply({content:"ملكش صلاحية تستخدم الأمر ده.",flags:MessageFlags.Ephemeral});
+    if (!(await canControl(guild, interaction.user.id))) return interaction.editReply({content:"ملكش صلاحية تستخدم الأمر ده.",flags:MessageFlags.Ephemeral});
     const msg=clean(interaction.options.getString("message",true)), user=interaction.options.getUser("user"), count=interaction.options.getInteger("count")||1;
     await interaction.editReply({content:"جاري الإرسال...",flags:MessageFlags.Ephemeral});
     for(let i=0;i<count;i++) await interaction.channel.send({content:(user?user.toString()+" ":"")+msg,allowedMentions:{users:user?[user.id]:[]}});
     return interaction.editReply("تم ✅");
   }
   if (name==="reply") {
-    if (!ownerOnly(interaction.user.id)) return interaction.editReply({content:"ملكش صلاحية تستخدم الأمر ده.",flags:MessageFlags.Ephemeral});
+    if (!(await canControl(guild, interaction.user.id))) return interaction.editReply({content:"ملكش صلاحية تستخدم الأمر ده.",flags:MessageFlags.Ephemeral});
     const id=interaction.options.getString("message_id",true);
     if(!/^\d{17,20}$/.test(id)) return interaction.editReply({content:"ID الرسالة غلط.",flags:MessageFlags.Ephemeral});
     const target=await interaction.channel.messages.fetch(id).catch(()=>null);
@@ -431,13 +445,13 @@ async function prefix(message) {
   if(name==="ping") return message.reply("🏓 البنج: "+client.ws.ping+"ms");
   if(name==="help") return message.reply(prefixHelp());
   if(name==="say") {
-    if(!ownerOnly(message.author.id)) return message.reply("ملكش صلاحية تستخدم الأمر ده.");
+    if(!(await canControl(guild,message.author.id))) return message.reply("ملكش صلاحية تستخدم الأمر ده.");
     const text=args.join(" ").trim();
     if(!text) return message.reply("الاستخدام: "+PREFIX+"say الرسالة");
     return message.channel.send({content:clean(text),allowedMentions:{parse:[]}});
   }
   if(name==="reply") {
-    if(!ownerOnly(message.author.id)) return message.reply("ملكش صلاحية تستخدم الأمر ده.");
+    if(!(await canControl(guild,message.author.id))) return message.reply("ملكش صلاحية تستخدم الأمر ده.");
     const id=args.shift(), text=args.join(" ");
     if(!id || !/^\d{17,20}$/.test(id) || !text) return message.reply("الاستخدام: "+PREFIX+"reply ID_الرسالة النص");
     const target=await message.channel.messages.fetch(id).catch(()=>null);
@@ -498,7 +512,7 @@ client.on(Events.InteractionCreate,async interaction=>{
     if(interaction.isButton() && interaction.customId==="ticket:create") await createTicket(interaction);
     if(interaction.isButton() && interaction.customId==="ticket:claim") {
       const staff=await interaction.guild.members.fetch(interaction.user.id).catch(()=>null);
-      if(!staff?.permissions.has(PermissionFlagsBits.ManageChannels))
+      if(!isStaff(staff))
         return interaction.reply({content:"بس المودريتورز يقدروا يستلموا التكتات.",flags:MessageFlags.Ephemeral});
       const ticket=parseTicketTopic(interaction.channel.topic);
       if(!ticket.owner) return interaction.reply({content:"الروم ده مش تكت.",flags:MessageFlags.Ephemeral});
@@ -511,7 +525,7 @@ client.on(Events.InteractionCreate,async interaction=>{
       const channel=interaction.channel, owner=parseTicketTopic(channel.topic).owner;
       if(!owner) return interaction.reply({content:"الروم ده مش تكت.",flags:MessageFlags.Ephemeral});
       const staff=await interaction.guild.members.fetch(interaction.user.id).catch(()=>null);
-      if(owner!==interaction.user.id && !staff?.permissions.has(PermissionFlagsBits.ManageChannels))
+      if(owner!==interaction.user.id && !isStaff(staff))
         return interaction.reply({content:"بس صاحب التكت أو مود يقدر يقفل التكت ده.",flags:MessageFlags.Ephemeral});
       if(db) await db.query("UPDATE tickets SET status='closed' WHERE channel_id=$1",[channel.id]);
       await modLog(interaction.guild,"قفل تكت",[["الروم",channel.name],["قفله",interaction.user.tag]]);

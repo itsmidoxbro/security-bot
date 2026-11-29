@@ -14,6 +14,7 @@ Add these as Hostless environment variables (do not commit secrets):
 - Optional: `WELCOME_CHANNEL_ID`
 - Optional: `LOG_CHANNEL_ID` to send moderation, ticket, warning, automod and staff-point logs to a channel
 - Optional: `AUTOROLE_ID` role given to every new member
+- Optional: `STAFF_ROLE_ID` staff role that gets mentioned when a ticket opens, and can claim and close tickets
 - Optional: `BANNED_WORDS` comma-separated words removed by automod
 - Optional: `STRIKE_LIMIT` (default 3) warnings before an automatic timeout, and `STRIKE_TIMEOUT_MINUTES` (default 60)
 - Optional: `DATABASE_URL` for PostgreSQL-backed tickets, staff points and warnings
@@ -28,7 +29,7 @@ Prefix commands include `!ping`, `!help`, `!say`, `!reply`, `!ban`, `!kick`, `!t
 
 Moderation actions and warnings post a public Arabic notice in the channel. Bot replies are in Arabic.
 
-`/say` and `/reply` are owner-only. Moderation commands require the matching Discord permissions. `/ticket-panel` requires Manage Server. Staff points, warnings and ticket records require PostgreSQL.
+`/say` and `/reply` work for the owner and for any server Administrator. Staff can claim and close tickets. Moderation commands require the matching Discord permissions. `/ticket-panel` requires Manage Server. Staff points, warnings and ticket records require PostgreSQL.
 
 Automod deletes messages with banned words and known phishing links, and logs them. Message deletions are logged too. Tickets have a Claim button for staff.
 
