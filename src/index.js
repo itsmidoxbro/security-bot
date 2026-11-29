@@ -10,6 +10,11 @@ const PREFIX = process.env.PREFIX || "!";
 const DATABASE_URL = process.env.DATABASE_URL;
 const WELCOME_CHANNEL_ID = process.env.WELCOME_CHANNEL_ID;
 const LOG_CHANNEL_ID = process.env.LOG_CHANNEL_ID;
+const AUTOROLE_ID = process.env.AUTOROLE_ID;
+const BANNED_WORDS = (process.env.BANNED_WORDS || "").split(",").map(w => w.trim().toLowerCase()).filter(Boolean);
+const STRIKE_LIMIT = Number(process.env.STRIKE_LIMIT) || 3;
+const STRIKE_TIMEOUT_MINUTES = Number(process.env.STRIKE_TIMEOUT_MINUTES) || 60;
+const PHISHING_PATTERNS = [/discord(?:app)?-?(?:gift|nitro)[\w.-]*\.(?:ru|xyz|top|click)/i, /free-?nitro/i, /steam(?:community)?-?[\w-]*\.(?:ru|xyz|top|click)/i];
 
 if (!TOKEN || !CLIENT_ID) throw new Error("Set DISCORD_TOKEN and DISCORD_CLIENT_ID in Hostless environment variables.");
 
@@ -38,6 +43,8 @@ const commands = [
   new SlashCommandBuilder().setName("ping").setDescription("Check bot latency"),
   new SlashCommandBuilder().setName("help").setDescription("Show commands"),
   new SlashCommandBuilder().setName("userinfo").setDescription("Show info about a user").addUserOption(o=>o.setName("user").setDescription("User")),
+  new SlashCommandBuilder().setName("announce").setDescription("Post an announcement embed here").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).addStringOption(o=>o.setName("title").setDescription("Title").setRequired(true)).addStringOption(o=>o.setName("message").setDescription("Body").setRequired(true)),
+  new SlashCommandBuilder().setName("ticket-add").setDescription("Add a member to this ticket").setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels).addUserOption(o=>o.setName("user").setDescription("Member").setRequired(true)),
   new SlashCommandBuilder().setName("say").setDescription("Send a message (owner only)").addStringOption(o=>o.setName("message").setDescription("Message").setRequired(true)).addUserOption(o=>o.setName("user").setDescription("Optional mention")).addIntegerOption(o=>o.setName("count").setDescription("Repeat 1-20").setMinValue(1).setMaxValue(20)),
   new SlashCommandBuilder().setName("reply").setDescription("Reply to a message ID (owner only)").addStringOption(o=>o.setName("message_id").setDescription("Message ID").setRequired(true)).addStringOption(o=>o.setName("message").setDescription("Reply text").setRequired(true)),
   new SlashCommandBuilder().setName("ban").setDescription("Ban a member").setDefaultMemberPermissions(PermissionFlagsBits.BanMembers).addUserOption(o=>o.setName("user").setDescription("Member").setRequired(true)).addStringOption(o=>o.setName("reason").setDescription("Reason")),
@@ -90,6 +97,30 @@ async function moderate(action, actor, target, reason, minutes) {
   return null;
 }
 
+async function automod(message) {
+  if (message.author.bot || !message.guild || !message.content) return;
+  if (message.member?.permissions.has(PermissionFlagsBits.ManageMessages)) return;
+  const text = message.content.toLowerCase();
+  let reason = null;
+  if (BANNED_WORDS.some(word => text.includes(word))) reason = "Banned word";
+  else if (PHISHING_PATTERNS.some(pattern => pattern.test(message.content))) reason = "Phishing link";
+  if (!reason) return;
+  await message.delete().catch(()=>{});
+  const notice = await message.channel.send({content:message.author.toString()+" your message was removed: "+reason+"."}).catch(()=>null);
+  if (notice) setTimeout(()=>notice.delete().catch(()=>{}), 5000);
+  await modLog(message.guild,"Automod: message removed",[["User",message.author.tag],["Channel",message.channel.name],["Reason",reason],["Content",message.content]]);
+}
+
+async function applyStrikes(guild, user, total) {
+  if (total < STRIKE_LIMIT) return null;
+  const member = await guild.members.fetch(user.id).catch(()=>null);
+  if (!member || !member.moderatable) return null;
+  const reason = "Automatic timeout: reached "+total+" warnings";
+  await member.timeout(STRIKE_TIMEOUT_MINUTES * 60000, reason);
+  await modLog(guild,"Automatic strike timeout",[["Target",user.tag],["Warnings",total],["Duration",STRIKE_TIMEOUT_MINUTES+" min"]]);
+  return STRIKE_TIMEOUT_MINUTES;
+}
+
 async function postTicketPanel(channel) {
   const embed = new EmbedBuilder().setColor(0x5865F2).setTitle("Support Tickets").setDescription("Press the button below to open a private support ticket.");
   const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("ticket:create").setLabel("Create Ticket").setStyle(ButtonStyle.Primary));
@@ -112,7 +143,10 @@ async function createTicket(interaction) {
     ]
   });
   if (db) await db.query("INSERT INTO tickets(guild_id,channel_id,user_id) VALUES($1,$2,$3) ON CONFLICT(channel_id) DO NOTHING",[guild.id,channel.id,interaction.user.id]);
-  const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("ticket:close").setLabel("Close Ticket").setStyle(ButtonStyle.Danger));
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("ticket:claim").setLabel("Claim").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId("ticket:close").setLabel("Close Ticket").setStyle(ButtonStyle.Danger)
+  );
   await channel.send({content:interaction.user.toString() + " Thanks for contacting support. Describe your issue here.",components:[row]});
   await modLog(guild, "Ticket opened", [["User",interaction.user.tag],["Channel",channel.name]]);
   return interaction.reply({content:"Ticket created: " + channel,flags:MessageFlags.Ephemeral});
@@ -122,7 +156,20 @@ async function slash(interaction) {
   const name = interaction.commandName;
   const guild = interaction.guild;
   if (name==="ping") return interaction.editReply({content:"Pong! " + client.ws.ping + "ms",flags:MessageFlags.Ephemeral});
-  if (name==="help") return interaction.editReply({content:"General: /ping /help /userinfo /points\nOwner: /say /reply\nModeration: /ban /kick /timeout /warn /warnings /clear\nTickets: /ticket-panel\nStaff: /points /addpoints",flags:MessageFlags.Ephemeral});
+  if (name==="help") return interaction.editReply({content:"General: /ping /help /userinfo /announce /points\nOwner: /say /reply\nModeration: /ban /kick /timeout /warn /warnings /clear\nTickets: /ticket-panel /ticket-add\nStaff: /points /addpoints\nAutomod runs automatically (banned words and phishing links).",flags:MessageFlags.Ephemeral});
+  if (name==="announce") {
+    const embed=new EmbedBuilder().setColor(0xFEE75C).setTitle(clean(interaction.options.getString("title",true)).slice(0,256)).setDescription(clean(interaction.options.getString("message",true))).setFooter({text:"Announced by "+interaction.user.tag}).setTimestamp();
+    await interaction.channel.send({embeds:[embed]});
+    await modLog(guild,"Announcement posted",[["Channel",interaction.channel.name],["By",interaction.user.tag],["Title",interaction.options.getString("title",true)]]);
+    return interaction.editReply({content:"Announcement posted.",flags:MessageFlags.Ephemeral});
+  }
+  if (name==="ticket-add") {
+    if(!interaction.channel.topic?.startsWith("ticket-owner:")) return interaction.editReply({content:"Use this inside a ticket channel.",flags:MessageFlags.Ephemeral});
+    const user=interaction.options.getUser("user",true);
+    await interaction.channel.permissionOverwrites.edit(user.id,{ViewChannel:true,SendMessages:true,ReadMessageHistory:true});
+    await modLog(guild,"Member added to ticket",[["Channel",interaction.channel.name],["Member",user.tag],["By",interaction.user.tag]]);
+    return interaction.editReply({content:user.tag+" added to this ticket.",flags:MessageFlags.Ephemeral});
+  }
   if (name==="userinfo") {
     const user=interaction.options.getUser("user")||interaction.user;
     const member=guild ? await guild.members.fetch(user.id).catch(()=>null) : null;
@@ -161,8 +208,10 @@ async function slash(interaction) {
     if(user.id===interaction.user.id || user.bot) return interaction.editReply({content:"Invalid target.",flags:MessageFlags.Ephemeral});
     await db.query("INSERT INTO warnings(guild_id,user_id,moderator_id,reason) VALUES($1,$2,$3,$4)",[guild.id,user.id,interaction.user.id,reason]);
     const r=await db.query("SELECT COUNT(*)::int AS total FROM warnings WHERE guild_id=$1 AND user_id=$2",[guild.id,user.id]);
-    await modLog(guild,"Warning",[["Target",user.tag],["Moderator",interaction.user.tag],["Reason",reason],["Total",r.rows[0].total]]);
-    return interaction.editReply({content:"Warned "+user.tag+". Total warnings: "+r.rows[0].total+".",flags:MessageFlags.Ephemeral});
+    const total=r.rows[0].total;
+    await modLog(guild,"Warning",[["Target",user.tag],["Moderator",interaction.user.tag],["Reason",reason],["Total",total]]);
+    const strike=await applyStrikes(guild,user,total);
+    return interaction.editReply({content:"Warned "+user.tag+". Total warnings: "+total+"."+(strike?" They were timed out for "+strike+" min automatically.":""),flags:MessageFlags.Ephemeral});
   }
   if(name==="warnings") {
     if(!db) return interaction.editReply({content:NO_DB,flags:MessageFlags.Ephemeral});
@@ -252,6 +301,12 @@ client.on(Events.InteractionCreate,async interaction=>{
       await slash(interaction);
     }
     if(interaction.isButton() && interaction.customId==="ticket:create") await createTicket(interaction);
+    if(interaction.isButton() && interaction.customId==="ticket:claim") {
+      if(!interaction.memberPermissions?.has(PermissionFlagsBits.ManageChannels))
+        return interaction.reply({content:"Only moderators can claim tickets.",flags:MessageFlags.Ephemeral});
+      await modLog(interaction.guild,"Ticket claimed",[["Channel",interaction.channel.name],["Staff",interaction.user.tag]]);
+      return interaction.reply({content:"🎫 Ticket claimed by "+interaction.user.toString()+"."});
+    }
     if(interaction.isButton() && interaction.customId==="ticket:close") {
       const channel=interaction.channel, owner=channel.topic?.replace("ticket-owner:","");
       if(owner!==interaction.user.id && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageChannels))
@@ -271,10 +326,18 @@ client.on(Events.InteractionCreate,async interaction=>{
     }
   }
 });
-client.on(Events.MessageCreate,message=>prefix(message).catch(console.error));
+client.on(Events.MessageCreate,message=>{
+  automod(message).catch(console.error);
+  prefix(message).catch(console.error);
+});
+client.on(Events.MessageDelete,message=>{
+  if(!message.guild || message.author?.bot) return;
+  modLog(message.guild,"Message deleted",[["Author",message.author?.tag],["Channel",message.channel?.name],["Content",message.content]]).catch(console.error);
+});
 client.on(Events.GuildMemberAdd,async member=>{
   const channel=WELCOME_CHANNEL_ID && member.guild.channels.cache.get(WELCOME_CHANNEL_ID);
   if(channel?.isTextBased()) channel.send("Welcome "+member.toString()+" to **"+member.guild.name+"**!").catch(console.error);
+  if(AUTOROLE_ID) await member.roles.add(AUTOROLE_ID,"Autorole").catch(console.error);
 });
 process.on("unhandledRejection",error=>console.error("Unhandled rejection:",error));
 
