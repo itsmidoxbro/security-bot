@@ -19,8 +19,8 @@ const PHISHING_PATTERNS = [/discord(?:app)?-?(?:gift|nitro)[\w.-]*\.(?:ru|xyz|to
 if (!TOKEN || !CLIENT_ID) throw new Error("Set DISCORD_TOKEN and DISCORD_CLIENT_ID in Hostless environment variables.");
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
-  partials: [Partials.Channel, Partials.Message, Partials.GuildMember]
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildMessageReactions, GatewayIntentBits.MessageContent],
+  partials: [Partials.Channel, Partials.Message, Partials.GuildMember, Partials.Reaction]
 });
 const db = DATABASE_URL ? new Pool({ connectionString: DATABASE_URL, ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: false } : undefined }) : null;
 if (db) db.on("error", error => console.error("Database pool error:", error));
@@ -64,6 +64,9 @@ async function setupDb() {
   await db.query("CREATE TABLE IF NOT EXISTS staff_points (guild_id TEXT NOT NULL, user_id TEXT NOT NULL, points INTEGER NOT NULL DEFAULT 0 CHECK(points >= 0), PRIMARY KEY(guild_id,user_id))");
   await db.query("CREATE TABLE IF NOT EXISTS warnings (id BIGSERIAL PRIMARY KEY, guild_id TEXT NOT NULL, user_id TEXT NOT NULL, moderator_id TEXT NOT NULL, reason TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())");
   await db.query("CREATE INDEX IF NOT EXISTS warnings_guild_user_idx ON warnings(guild_id,user_id)");
+  await db.query("CREATE TABLE IF NOT EXISTS reaction_roles (guild_id TEXT NOT NULL, message_id TEXT NOT NULL, emoji TEXT NOT NULL, role_id TEXT NOT NULL, PRIMARY KEY(message_id,emoji))");
+  await db.query("CREATE TABLE IF NOT EXISTS user_notes (id BIGSERIAL PRIMARY KEY, guild_id TEXT NOT NULL, user_id TEXT NOT NULL, author_id TEXT NOT NULL, note TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())");
+  await db.query("CREATE TABLE IF NOT EXISTS stats_channels (channel_id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, kind TEXT NOT NULL)");
   await db.query("CREATE TABLE IF NOT EXISTS guild_settings (guild_id TEXT PRIMARY KEY, staff_role_id TEXT)");
   const settings = await db.query("SELECT guild_id, staff_role_id FROM guild_settings WHERE staff_role_id IS NOT NULL");
   for (const row of settings.rows) staffRoles.set(row.guild_id, row.staff_role_id);
@@ -100,6 +103,10 @@ const commands = [
   new SlashCommandBuilder().setName("pay").setDescription("ادّي فلوس لعضو").addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)).addIntegerOption(o=>o.setName("amount").setDescription("المبلغ").setRequired(true).setMinValue(1).setMaxValue(1000000)),
   new SlashCommandBuilder().setName("rank").setDescription("عرض المستوى والـ XP").addUserOption(o=>o.setName("user").setDescription("العضو")),
   new SlashCommandBuilder().setName("leaderboard").setDescription("أعلى 10 أعضاء في الـ XP"),
+  new SlashCommandBuilder().setName("reaction-role").setDescription("ربط رول برياكشن على رسالة (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles).addStringOption(o=>o.setName("message_id").setDescription("ID الرسالة").setRequired(true)).addStringOption(o=>o.setName("emoji").setDescription("الإيموجي").setRequired(true)).addRoleOption(o=>o.setName("role").setDescription("الرول").setRequired(true)),
+  new SlashCommandBuilder().setName("note").setDescription("إضافة ملاحظة على عضو (للمودريتورز)").setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)).addStringOption(o=>o.setName("text").setDescription("الملاحظة").setRequired(true)),
+  new SlashCommandBuilder().setName("notes").setDescription("عرض ملاحظات عضو (للمودريتورز)").setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)),
+  new SlashCommandBuilder().setName("stats-channel").setDescription("إنشاء قناة إحصائيات بتتحدث كل 10 دقايق (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.Administrator).addStringOption(o=>o.setName("type").setDescription("النوع").setRequired(true).addChoices({name:"الأعضاء",value:"members"},{name:"البوتات",value:"bots"})),
   new SlashCommandBuilder().setName("giveaway").setDescription("بدء جيف أواي (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).addStringOption(o=>o.setName("prize").setDescription("الجايزة").setRequired(true)).addIntegerOption(o=>o.setName("minutes").setDescription("المدة بالدقايق").setRequired(true).setMinValue(1).setMaxValue(10080)).addIntegerOption(o=>o.setName("winners").setDescription("عدد الفائزين من 1 لـ 20").setMinValue(1).setMaxValue(20)),
   new SlashCommandBuilder().setName("staff-role").setDescription("تحديد رتبة الستاف (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.Administrator).addRoleOption(o=>o.setName("role").setDescription("رتبة الستاف").setRequired(true)),
   new SlashCommandBuilder().setName("points").setDescription("عرض نقاط الستاف").addUserOption(o=>o.setName("user").setDescription("عضو الستاف")),
@@ -193,7 +200,7 @@ const levelStartXp = lvl => lvl * lvl * 100;
 const fmtCoins = n => Number(n).toLocaleString("en-US") + " 🪙";
 const xpCooldowns = new Map();
 const giveaways = new Map();
-const EPHEMERAL_COMMANDS = new Set(["giveaway","say","reply","ban","kick","timeout","warn","warnings","clear","ticket-add","ticket-panel","addpoints","announce","lock","unlock","slowmode","role-add","role-remove","staff-role","poll"]);
+const EPHEMERAL_COMMANDS = new Set(["reaction-role","note","notes","stats-channel","giveaway","say","reply","ban","kick","timeout","warn","warnings","clear","ticket-add","ticket-panel","addpoints","announce","lock","unlock","slowmode","role-add","role-remove","staff-role","poll"]);
 
 function formatWait(ms) {
   const minutes = Math.ceil(ms / 60000);
@@ -227,6 +234,23 @@ function parseTicketTopic(topic) {
 
 function buildTicketTopic(owner, claimedBy) {
   return "ticket-owner:" + owner + (claimedBy ? ";claimed:" + claimedBy : "");
+}
+
+async function updateStatsChannel(channel, kind, guild) {
+  const members = await guild.members.fetch().catch(()=>null);
+  const count = kind === "bots" ? (members ? members.filter(m=>m.user.bot).size : guild.members.cache.filter(m=>m.user.bot).size) : (guild.memberCount);
+  const label = kind === "bots" ? "🤖 البوتات" : "👥 الأعضاء";
+  await channel.setName(label+": "+count).catch(()=>{});
+}
+
+async function refreshStats() {
+  if (!db) return;
+  const r = await db.query("SELECT channel_id,guild_id,kind FROM stats_channels");
+  for (const row of r.rows) {
+    const guild = client.guilds.cache.get(row.guild_id);
+    const channel = guild?.channels.cache.get(row.channel_id);
+    if (channel) await updateStatsChannel(channel, row.kind, guild).catch(console.error);
+  }
 }
 
 async function sendTranscript(guild, channel, closedBy) {
@@ -298,7 +322,7 @@ async function slash(interaction) {
   const name = interaction.commandName;
   const guild = interaction.guild;
   if (name==="ping") return interaction.editReply({content:"🏓 البنج: " + client.ws.ping + "ms"});
-  if (name==="help") return interaction.editReply({content:"🛠️ **الأوامر**\n**عامة:** /ping /help /userinfo /avatar /serverinfo /poll\n**إعلانات:** /announce\n**المودريشن:** /ban /kick /timeout /warn /warnings /clear\n**الرومات:** /lock /unlock /slowmode\n**الرولات:** /role-add /role-remove\n**التكتات:** /ticket-panel /ticket-add (+ زر استلام وقفل)\n**الجيف أواي:** /giveaway (الدخول بالزر)\n**الاقتصاد:** /balance /daily /work /pay\n**الليفل:** /rank /leaderboard (الـ XP بيزيد مع الكتابة)\n**الستاف:** /points /addpoints\n**الأدمن:** /say /reply /staff-role /ticket-panel /addpoints\n\nالأوتومود شغال لوحده (كلمات ممنوعة وروابط تصيد)."});
+  if (name==="help") return interaction.editReply({content:"🛠️ **الأوامر**\n**عامة:** /ping /help /userinfo /avatar /serverinfo /poll\n**إعلانات:** /announce\n**المودريشن:** /ban /kick /timeout /warn /warnings /clear\n**الرومات:** /lock /unlock /slowmode\n**الرولات:** /role-add /role-remove\n**التكتات:** /ticket-panel /ticket-add (+ زر استلام وقفل)\n**الجيف أواي:** /giveaway (الدخول بالزر)\n**الرولات بالتفاعل:** /reaction-role\n**الملاحظات:** /note /notes\n**الإحصائيات:** /stats-channel\n**الاقتصاد:** /balance /daily /work /pay\n**الليفل:** /rank /leaderboard (الـ XP بيزيد مع الكتابة)\n**الستاف:** /points /addpoints\n**الأدمن:** /say /reply /staff-role /ticket-panel /addpoints\n\nالأوتومود شغال لوحده (كلمات ممنوعة وروابط تصيد)."});
   if (name==="announce") {
     const embed=new EmbedBuilder().setColor(0xFEE75C).setTitle(clean(interaction.options.getString("title",true)).slice(0,256)).setDescription(clean(interaction.options.getString("message",true))).setFooter({text:"Announced by "+interaction.user.tag}).setTimestamp();
     await interaction.channel.send({embeds:[embed]});
@@ -313,6 +337,38 @@ async function slash(interaction) {
     staffRoles.set(guild.id, role.id);
     await modLog(guild,"تحديد رتبة الستاف",[["الرتبة",role.name],["بواسطة",interaction.user.tag]]);
     return interaction.editReply({content:"تم تحديد رتبة الستاف: "+role.toString()+" ✅"});
+  }
+  if (name==="reaction-role") {
+    if (!db) return interaction.editReply({content:NO_DB,flags:MessageFlags.Ephemeral});
+    const messageId=interaction.options.getString("message_id",true), emoji=interaction.options.getString("emoji",true).trim();
+    const role=interaction.options.getRole("role",true);
+    if(!/^\d{17,20}$/.test(messageId)) return interaction.editReply({content:"ID الرسالة غلط.",flags:MessageFlags.Ephemeral});
+    const target=await interaction.channel.messages.fetch(messageId).catch(()=>null);
+    if(!target) return interaction.editReply({content:"الرسالة مش موجودة في الروم ده.",flags:MessageFlags.Ephemeral});
+    await target.react(emoji).catch(()=>null);
+    await db.query("INSERT INTO reaction_roles(guild_id,message_id,emoji,role_id) VALUES($1,$2,$3,$4) ON CONFLICT(message_id,emoji) DO UPDATE SET role_id=EXCLUDED.role_id",[guild.id,messageId,emoji,role.id]);
+    return interaction.editReply({content:"تم ربط "+emoji+" بالرول "+role.name+" ✅",flags:MessageFlags.Ephemeral});
+  }
+  if (name==="note") {
+    if (!db) return interaction.editReply({content:NO_DB,flags:MessageFlags.Ephemeral});
+    const user=interaction.options.getUser("user",true), text=clean(interaction.options.getString("text",true));
+    await db.query("INSERT INTO user_notes(guild_id,user_id,author_id,note) VALUES($1,$2,$3,$4)",[guild.id,user.id,interaction.user.id,text]);
+    return interaction.editReply({content:"تمت إضافة الملاحظة على "+user.tag+" ✅",flags:MessageFlags.Ephemeral});
+  }
+  if (name==="notes") {
+    if (!db) return interaction.editReply({content:NO_DB,flags:MessageFlags.Ephemeral});
+    const user=interaction.options.getUser("user",true);
+    const r=await db.query("SELECT id,author_id,note,created_at FROM user_notes WHERE guild_id=$1 AND user_id=$2 ORDER BY id DESC LIMIT 15",[guild.id,user.id]);
+    if (!r.rows.length) return interaction.editReply({content:user.tag+" مفيش عليه ملاحظات.",flags:MessageFlags.Ephemeral});
+    const lines=r.rows.map(n=>"#"+n.id+" · "+unix(n.created_at)+" · <@"+n.author_id+">: "+n.note);
+    return interaction.editReply({content:clean(user.tag+" — ملاحظات:\n"+lines.join("\n")),flags:MessageFlags.Ephemeral});
+  }
+  if (name==="stats-channel") {
+    const type=interaction.options.getString("type",true);
+    const channel=await guild.channels.create({name:"👥 جاري الحساب...",type:ChannelType.GuildVoice,permissionOverwrites:[{id:guild.roles.everyone.id,deny:[PermissionFlagsBits.Connect]}]});
+    await db?.query("INSERT INTO stats_channels(channel_id,guild_id,kind) VALUES($1,$2,$3)",[channel.id,guild.id,type]);
+    await updateStatsChannel(channel,type,guild);
+    return interaction.editReply({content:"تم إنشاء قناة الإحصائيات ✅",flags:MessageFlags.Ephemeral});
   }
   if (name==="giveaway") {
     const prize=clean(interaction.options.getString("prize",true)).slice(0,256);
@@ -625,13 +681,33 @@ client.on(Events.MessageCreate,message=>{
   if(message.guild && !message.author.bot) giveXp(message).catch(console.error);
   prefix(message).catch(console.error);
 });
+async function handleReactionRole(reaction, user, add) {
+  if (user.bot || !db) return;
+  if (reaction.partial) await reaction.fetch().catch(()=>null);
+  const emoji = reaction.emoji.id ? reaction.emoji.toString() : reaction.emoji.name;
+  const r = await db.query("SELECT role_id FROM reaction_roles WHERE message_id=$1 AND emoji=$2",[reaction.message.id, emoji]);
+  if (!r.rows.length) return;
+  const member = await reaction.message.guild.members.fetch(user.id).catch(()=>null);
+  if (!member) return;
+  if (add) await member.roles.add(r.rows[0].role_id).catch(console.error);
+  else await member.roles.remove(r.rows[0].role_id).catch(console.error);
+}
+client.on(Events.MessageReactionAdd,(reaction,user)=>handleReactionRole(reaction,user,true).catch(console.error));
+client.on(Events.MessageReactionRemove,(reaction,user)=>handleReactionRole(reaction,user,false).catch(console.error));
 client.on(Events.MessageDelete,message=>{
   if(!message.guild || message.author?.bot) return;
   modLog(message.guild,"رسالة اتمسحت",[["الكاتب",message.author?.tag],["الروم",message.channel?.name],["المحتوى",message.content]]).catch(console.error);
 });
 client.on(Events.GuildMemberAdd,async member=>{
   const channel=WELCOME_CHANNEL_ID && member.guild.channels.cache.get(WELCOME_CHANNEL_ID);
-  if(channel?.isTextBased()) channel.send("أهلاً بيك يا "+member.toString()+" في **"+member.guild.name+"**! 🎉").catch(console.error);
+  if(channel?.isTextBased()) {
+    const embed=new EmbedBuilder().setColor(0x57F287).setTitle("أهلاً بيك في "+member.guild.name+"! 🎉")
+      .setDescription(member.toString()+" انضم للسيرفر. إحنا دلوقتي "+member.guild.memberCount+" عضو.")
+      .setTimestamp();
+    const avatar=member.user.displayAvatarURL();
+    if(avatar) embed.setThumbnail(avatar);
+    channel.send({embeds:[embed],allowedMentions:{users:[member.id]}}).catch(console.error);
+  }
   if(AUTOROLE_ID) await member.roles.add(AUTOROLE_ID,"Autorole").catch(console.error);
 });
 process.on("unhandledRejection",error=>console.error("Unhandled rejection:",error));
@@ -643,4 +719,5 @@ async function shutdown(signal) {
 process.on("SIGTERM",()=>shutdown("SIGTERM"));
 process.on("SIGINT",()=>shutdown("SIGINT"));
 
+setInterval(()=>refreshStats().catch(console.error), 10*60000);
 (async()=>{ await setupDb(); await client.login(TOKEN); })().catch(error=>{console.error("Startup failed:",error);process.exit(1);});
