@@ -191,6 +191,7 @@ const levelFor = xp => Math.floor(Math.sqrt(Number(xp) / 100));
 const levelStartXp = lvl => lvl * lvl * 100;
 const fmtCoins = n => Number(n).toLocaleString("en-US") + " 🪙";
 const xpCooldowns = new Map();
+const EPHEMERAL_COMMANDS = new Set(["say","reply","ban","kick","timeout","warn","warnings","clear","ticket-add","ticket-panel","addpoints","announce","lock","unlock","slowmode","role-add","role-remove","staff-role","poll"]);
 
 function formatWait(ms) {
   const minutes = Math.ceil(ms / 60000);
@@ -525,7 +526,7 @@ client.on(Events.InteractionCreate,async interaction=>{
   console.log("Interaction received:", interaction.commandName || interaction.customId || interaction.type);
   try {
     if(interaction.isChatInputCommand()) {
-      await interaction.deferReply({flags:MessageFlags.Ephemeral});
+      await interaction.deferReply({flags:EPHEMERAL_COMMANDS.has(interaction.commandName)?MessageFlags.Ephemeral:undefined});
       await slash(interaction);
     }
     if(interaction.isButton() && interaction.customId==="ticket:create") await createTicket(interaction);
@@ -554,10 +555,10 @@ client.on(Events.InteractionCreate,async interaction=>{
   } catch(error) {
     console.error(error);
     if(interaction.isRepliable()) {
-      const payload={content:"❌ حصل خطأ أثناء تنفيذ الأمر. جرّب مرة أخرى، ولو اتكرر راجع Logs.",flags:MessageFlags.Ephemeral};
-      if(interaction.deferred) await interaction.editReply(payload).catch(()=>{});
-      else if(interaction.replied) await interaction.followUp(payload).catch(()=>{});
-      else await interaction.reply(payload).catch(()=>{});
+      const content="❌ حصل خطأ أثناء تنفيذ الأمر. جرّب مرة أخرى، ولو اتكرر راجع Logs.";
+      if(interaction.deferred) await interaction.editReply({content}).catch(()=>{});
+      else if(interaction.replied) await interaction.followUp({content,flags:MessageFlags.Ephemeral}).catch(()=>{});
+      else await interaction.reply({content,flags:MessageFlags.Ephemeral}).catch(()=>{});
     }
   }
 });
