@@ -10,18 +10,29 @@ Add these as Hostless environment variables (do not commit secrets):
 - Owner-only commands: `OWNER_ID` (defaults to the configured owner ID in this project)
 - Optional: `DISCORD_GUILD_ID` to register commands to one test server first
 - Optional: `PREFIX` (defaults to `!`)
+- Optional: `PREFIX_ALIASES` JSON map of shortcuts to commands, e.g. `{"t":"timeout","w":"warn"}`. Defaults: t=timeout, w=warn, ws=warnings, b=ban, k=kick, c=clear, s=say, r=reply, ui=userinfo
 - Optional: `WELCOME_CHANNEL_ID`
-- Optional: `DATABASE_URL` for PostgreSQL-backed tickets and staff points
+- Optional: `LOG_CHANNEL_ID` to send moderation, ticket, warning, automod and staff-point logs to a channel
+- Optional: `AUTOROLE_ID` role given to every new member
+- Optional: `BANNED_WORDS` comma-separated words removed by automod
+- Optional: `STRIKE_LIMIT` (default 3) warnings before an automatic timeout, and `STRIKE_TIMEOUT_MINUTES` (default 60)
+- Optional: `DATABASE_URL` for PostgreSQL-backed tickets, staff points and warnings
 
 Then deploy using `npm start`.
 
 ## Included slash commands
 
-`/ping`, `/help`, `/say`, `/reply`, `/ban`, `/kick`, `/timeout`, `/clear`, `/ticket-panel`, `/points`, `/addpoints`.
+`/ping`, `/help`, `/userinfo`, `/announce`, `/ticket-add`, `/say`, `/reply`, `/ban`, `/kick`, `/timeout`, `/warn`, `/warnings`, `/clear`, `/ticket-panel`, `/points`, `/addpoints`.
 
-Prefix commands include `!ping`, `!help`, `!say`, `!reply`, `!ban`, `!kick`, `!timeout`, and `!clear`.
+Prefix commands include `!ping`, `!help`, `!say`, `!reply`, `!ban`, `!kick`, `!timeout @user MINUTES [reason]`, `!warn @user reason`, `!warnings @user`, and `!clear`. Every prefix command also works with its shortcut from `PREFIX_ALIASES`.
 
-`/say` and `/reply` are owner-only. Moderation commands require the matching Discord permissions. `/ticket-panel` requires Manage Server. Staff points and ticket database records require PostgreSQL.
+Moderation actions and warnings post a public Arabic notice in the channel. Bot replies are in Arabic.
+
+`/say` and `/reply` are owner-only. Moderation commands require the matching Discord permissions. `/ticket-panel` requires Manage Server. Staff points, warnings and ticket records require PostgreSQL.
+
+Automod deletes messages with banned words and known phishing links, and logs them. Message deletions are logged too. Tickets have a Claim button for staff.
+
+Moderation actions check role hierarchy and the bot's permissions before running, so you get a clear message instead of a Discord API error.
 
 ## Discord Developer Portal
 

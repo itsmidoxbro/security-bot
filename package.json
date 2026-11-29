@@ -1,7 +1,7 @@
 {
   "name": "discord-system",
-  "version": "1.0.0",
-  "description": "A modular Discord server management bot",
+  "version": "2.0.0",
+  "description": "Discord system bot: moderation, warnings, tickets, staff points and mod logs",
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
