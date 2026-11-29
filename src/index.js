@@ -119,6 +119,9 @@ const commands = [
   new SlashCommandBuilder().setName("inventory").setDescription("عرض جرد عضو").addUserOption(o=>o.setName("user").setDescription("العضو")),
   new SlashCommandBuilder().setName("massban").setDescription("حظر عدة أعضاء بالـ IDs (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.BanMembers).addStringOption(o=>o.setName("ids").setDescription("IDs مفصولة بمسافات (لحد 20)").setRequired(true)).addStringOption(o=>o.setName("reason").setDescription("السبب")),
   new SlashCommandBuilder().setName("cases").setDescription("عرض سجل الإجراءات على عضو (للمودريتورز)").setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o=>o.setName("user").setDescription("العضو").setRequired(true)),
+  new SlashCommandBuilder().setName("coinflip").setDescription("ارمي عملة واراهن بفلوسك").addIntegerOption(o=>o.setName("amount").setDescription("المبلغ").setRequired(true).setMinValue(1).setMaxValue(100000)).addStringOption(o=>o.setName("side").setDescription("الوش أو الكتابة").setRequired(true).addChoices({name:"وش",value:"heads"},{name:"كتابة",value:"tails"})),
+  new SlashCommandBuilder().setName("slots").setDescription("العب سلوتس وراهن بفلوسك").addIntegerOption(o=>o.setName("amount").setDescription("المبلغ").setRequired(true).setMinValue(1).setMaxValue(100000)),
+  new SlashCommandBuilder().setName("event").setDescription("إنشاء حدث وتسجيل حضور (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).addStringOption(o=>o.setName("title").setDescription("اسم الحدث").setRequired(true)).addIntegerOption(o=>o.setName("minutes").setDescription("يبدأ بعد كام دقيقة").setRequired(true).setMinValue(1).setMaxValue(10080)),
   new SlashCommandBuilder().setName("giveaway").setDescription("بدء جيف أواي (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).addStringOption(o=>o.setName("prize").setDescription("الجايزة").setRequired(true)).addIntegerOption(o=>o.setName("minutes").setDescription("المدة بالدقايق").setRequired(true).setMinValue(1).setMaxValue(10080)).addIntegerOption(o=>o.setName("winners").setDescription("عدد الفائزين من 1 لـ 20").setMinValue(1).setMaxValue(20)),
   new SlashCommandBuilder().setName("staff-role").setDescription("تحديد رتبة الستاف (للأدمن)").setDefaultMemberPermissions(PermissionFlagsBits.Administrator).addRoleOption(o=>o.setName("role").setDescription("رتبة الستاف").setRequired(true)),
   new SlashCommandBuilder().setName("points").setDescription("عرض نقاط الستاف").addUserOption(o=>o.setName("user").setDescription("عضو الستاف")),
@@ -214,7 +217,8 @@ const levelStartXp = lvl => lvl * lvl * 100;
 const fmtCoins = n => Number(n).toLocaleString("en-US") + " 🪙";
 const xpCooldowns = new Map();
 const giveaways = new Map();
-const EPHEMERAL_COMMANDS = new Set(["massban","shop-add","cases","birthday-check","reaction-role","note","notes","stats-channel","giveaway","say","reply","ban","kick","timeout","warn","warnings","clear","ticket-add","ticket-panel","addpoints","announce","lock","unlock","slowmode","role-add","role-remove","staff-role","poll"]);
+const events = new Map();
+const EPHEMERAL_COMMANDS = new Set(["event","massban","shop-add","cases","birthday-check","reaction-role","note","notes","stats-channel","giveaway","say","reply","ban","kick","timeout","warn","warnings","clear","ticket-add","ticket-panel","addpoints","announce","lock","unlock","slowmode","role-add","role-remove","staff-role","poll"]);
 
 function formatWait(ms) {
   const minutes = Math.ceil(ms / 60000);
@@ -355,7 +359,7 @@ async function slash(interaction) {
   const name = interaction.commandName;
   const guild = interaction.guild;
   if (name==="ping") return interaction.editReply({content:"🏓 البنج: " + client.ws.ping + "ms"});
-  if (name==="help") return interaction.editReply({content:"🛠️ **الأوامر**\n**عامة:** /ping /help /userinfo /avatar /serverinfo /poll\n**إعلانات:** /announce\n**المودريشن:** /ban /kick /timeout /warn /warnings /clear\n**الرومات:** /lock /unlock /slowmode\n**الرولات:** /role-add /role-remove\n**التكتات:** /ticket-panel /ticket-add (+ زر استلام وقفل)\n**الجيف أواي:** /giveaway (الدخول بالزر)\n**الرولات بالتفاعل:** /reaction-role\n**الملاحظات:** /note /notes\n**الإحصائيات:** /stats-channel\n**الاقتصاد:** /balance /daily /work /pay /shop /buy /inventory\n**عيد الميلاد:** /birthday /birthday-check\n**المودريشن:** /massban /cases\n**الليفل:** /rank /leaderboard (الـ XP بيزيد مع الكتابة)\n**الستاف:** /points /addpoints\n**الأدمن:** /say /reply /staff-role /ticket-panel /addpoints\n\nالأوتومود شغال لوحده (كلمات ممنوعة وروابط تصيد)."});
+  if (name==="help") return interaction.editReply({content:"🛠️ **الأوامر**\n**عامة:** /ping /help /userinfo /avatar /serverinfo /poll\n**إعلانات:** /announce\n**المودريشن:** /ban /kick /timeout /warn /warnings /clear\n**الرومات:** /lock /unlock /slowmode\n**الرولات:** /role-add /role-remove\n**التكتات:** /ticket-panel /ticket-add (+ زر استلام وقفل)\n**الجيف أواي:** /giveaway (الدخول بالزر)\n**الألعاب:** /coinflip /slots\n**الأحداث:** /event (تسجيل الحضور بالزر)\n**الرولات بالتفاعل:** /reaction-role\n**الملاحظات:** /note /notes\n**الإحصائيات:** /stats-channel\n**الاقتصاد:** /balance /daily /work /pay /shop /buy /inventory\n**عيد الميلاد:** /birthday /birthday-check\n**المودريشن:** /massban /cases\n**الليفل:** /rank /leaderboard (الـ XP بيزيد مع الكتابة)\n**الستاف:** /points /addpoints\n**الأدمن:** /say /reply /staff-role /ticket-panel /addpoints\n\nالأوتومود شغال لوحده (كلمات ممنوعة وروابط تصيد)."});
   if (name==="announce") {
     const embed=new EmbedBuilder().setColor(0xFEE75C).setTitle(clean(interaction.options.getString("title",true)).slice(0,256)).setDescription(clean(interaction.options.getString("message",true))).setFooter({text:"Announced by "+interaction.user.tag}).setTimestamp();
     await interaction.channel.send({embeds:[embed]});
@@ -467,6 +471,41 @@ async function slash(interaction) {
     if (!r.rows.length) return interaction.editReply({content:user.tag+" مفيش عليه إجراءات.",flags:MessageFlags.Ephemeral});
     const lines=r.rows.map(c=>"#"+c.id+" · "+c.action+" · "+unix(c.created_at)+" · <@"+c.moderator_id+"> · "+c.reason);
     return interaction.editReply({content:clean(user.tag+" — الإجراءات:\n"+lines.join("\n")),flags:MessageFlags.Ephemeral});
+  }
+  if (name==="coinflip" || name==="slots") {
+    if (!db) return interaction.editReply({content:NO_DB,flags:MessageFlags.Ephemeral});
+    const bet=interaction.options.getInteger("amount",true);
+    const row=await balanceRow(guild.id,interaction.user.id);
+    if (Number(row.coins)<bet) return interaction.editReply({content:"رصيدك مش كفاية. رصيدك: "+fmtCoins(row.coins),flags:MessageFlags.Ephemeral});
+    let payout=0, text="";
+    if (name==="coinflip") {
+      const side=interaction.options.getString("side",true), result=Math.random()<0.5?"heads":"tails";
+      const label=result==="heads"?"وش":"كتابة";
+      if (side===result) { payout=bet; text="🪙 طلعت **"+label+"** وكسبت "+fmtCoins(bet)+"!"; }
+      else { payout=-bet; text="🪙 طلعت **"+label+"** وخسرت "+fmtCoins(bet)+"."; }
+    } else {
+      const symbols=["🍒","🍋","🔔","💎","7️⃣"];
+      const reels=[0,1,2].map(()=>symbols[Math.floor(Math.random()*symbols.length)]);
+      const line=reels.join(" | ");
+      if (reels[0]===reels[1] && reels[1]===reels[2]) { payout=bet*4; text=line+"\nجاكبوت! كسبت "+fmtCoins(bet*4); }
+      else if (reels[0]===reels[1] || reels[1]===reels[2] || reels[0]===reels[2]) { payout=bet; text=line+"\nتوأم! كسبت "+fmtCoins(bet); }
+      else { payout=-bet; text=line+"\nخسرت "+fmtCoins(bet); }
+    }
+    await db.query("UPDATE balances SET coins=coins+$3 WHERE guild_id=$1 AND user_id=$2",[guild.id,interaction.user.id,payout]);
+    return interaction.editReply({content:text});
+  }
+  if (name==="event") {
+    const title=clean(interaction.options.getString("title",true)).slice(0,200);
+    const minutes=interaction.options.getInteger("minutes",true);
+    const startsAt=Date.now()+minutes*60000;
+    const embed=new EmbedBuilder().setColor(0x3BA55D).setTitle("📅 "+title)
+      .setDescription("اضغط **حضور** لو هتيجي.\n**يبدأ:** <t:"+Math.floor(startsAt/1000)+":R>")
+      .setFooter({text:"المسجلين: 0"});
+    const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("event:rsvp").setLabel("حضور ✅").setStyle(ButtonStyle.Success));
+    const message=await interaction.channel.send({embeds:[embed],components:[row]});
+    events.set(message.id,{title,attendees:new Set(),channelId:interaction.channel.id});
+    setTimeout(()=>{ events.delete(message.id); message.edit({components:[]}).catch(()=>{}); },minutes*60000);
+    return interaction.editReply({content:"تم إنشاء الحدث ✅",});
   }
   if (name==="giveaway") {
     const prize=clean(interaction.options.getString("prize",true)).slice(0,256);
@@ -731,6 +770,13 @@ client.on(Events.InteractionCreate,async interaction=>{
       await slash(interaction);
     }
     if(interaction.isButton() && interaction.customId==="ticket:create") await createTicket(interaction);
+    if(interaction.isButton() && interaction.customId==="event:rsvp") {
+      const ev=events.get(interaction.message.id);
+      if(!ev) return interaction.reply({content:"الحدث ده خلص أو مش موجود.",flags:MessageFlags.Ephemeral});
+      if(ev.attendees.has(interaction.user.id)) { ev.attendees.delete(interaction.user.id); return interaction.reply({content:"شيلت حضورك من الحدث.",flags:MessageFlags.Ephemeral}); }
+      ev.attendees.add(interaction.user.id);
+      return interaction.reply({content:"تم تسجيل حضورك ✅ (العدد: "+ev.attendees.size+")",flags:MessageFlags.Ephemeral});
+    }
     if(interaction.isButton() && interaction.customId==="giveaway:join") {
       const g=giveaways.get(interaction.message.id);
       if(!g) return interaction.reply({content:"الجيف أواي ده خلص.",flags:MessageFlags.Ephemeral});
